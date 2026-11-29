@@ -15,9 +15,11 @@ def draw_city_walk_frame(
     width: int,
     height: int,
     latent_shift: float,
+    motion_factor: float,
 ) -> Image.Image:
     t = idx / max(num_frames - 1, 1)
-    walk_cycle = t * 4.0 * np.pi
+    speed = 0.6 + np.clip(motion_factor, 0.0, 1.0) * 1.1
+    walk_cycle = t * 4.0 * np.pi * speed
 
     yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
     ny = yy / max(height - 1, 1)
@@ -31,7 +33,7 @@ def draw_city_walk_frame(
     img = Image.fromarray(rgb, mode="RGB")
     draw = ImageDraw.Draw(img)
 
-    scroll_bg = int((t * width * 0.35 + latent_shift * 20) % width)
+    scroll_bg = int((t * width * 0.35 * speed + latent_shift * 20) % width)
     building_w = max(28, width // 8)
     for b_idx in range(-2, (width // building_w) + 4):
         bx = b_idx * building_w - (scroll_bg % building_w)
@@ -58,7 +60,7 @@ def draw_city_walk_frame(
     stripe_w = max(18, width // 12)
     stripe_gap = stripe_w * 2
     road_y = horizon_y + int(height * 0.19)
-    offset = int(t * stripe_gap * 3) % stripe_gap
+    offset = int(t * stripe_gap * 3 * speed) % stripe_gap
     for sx in range(-stripe_gap, width + stripe_gap, stripe_gap):
         x0 = sx - offset
         draw.rectangle([x0, road_y, x0 + stripe_w, road_y + max(3, height // 80)], fill=(215, 195, 95))
@@ -120,6 +122,7 @@ def synthesize_frames(
         latent = model(emb).squeeze(0).cpu().numpy()
 
     latent_shift = float(latent[0]) * 3.0
+    motion_factor = float(latent[1])
     is_city_walk = any(k in prompt.lower() for k in ["rapaz", "cidade", "andando", "caminhando", "rua", "walk", "city"])
 
     if is_city_walk:
@@ -130,6 +133,7 @@ def synthesize_frames(
                 width=width,
                 height=height,
                 latent_shift=latent_shift,
+                motion_factor=motion_factor,
             )
             frame.save(frames_dir / f"frame_{idx:04d}.png")
         return
