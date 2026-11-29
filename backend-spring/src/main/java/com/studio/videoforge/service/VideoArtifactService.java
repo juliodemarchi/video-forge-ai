@@ -2,6 +2,9 @@ package com.studio.videoforge.service;
 
 import com.studio.videoforge.dto.GenerateVideoRequest;
 import com.studio.videoforge.dto.VideoInfo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Service;
@@ -10,12 +13,14 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -23,47 +28,83 @@ import java.util.stream.Stream;
 @Service
 public class VideoArtifactService {
 
-    private final Path projectRoot;
+    private static final Logger log = LoggerFactory.getLogger(VideoArtifactService.class);
 
+    private static final int DEFAULT_FRAMES = 48;
+    private static final int DEFAULT_FPS = 16;
+    private static final int DEFAULT_WIDTH = 640;
+    private static final int DEFAULT_HEIGHT = 360;
+    private static final int MAX_PROMPT_LENGTH = 500;
+    private static final int MAX_FILENAME_LENGTH = 100;
+    private static final long GENERATION_TIMEOUT_SECONDS = 120;
+    private static final int LOG_TAIL_CHARS = 2000;
+
+    private final Path projectRoot;
+    private final Path videosDir;
+
+    /** Construtor usado pelo Spring: detecta a raiz do projeto a partir do diretorio atual. */
+    @Autowired
     public VideoArtifactService() {
+        this(detectProjectRoot());
+    }
+
+    /** Permite apontar a raiz do projeto explicitamente (usado nos testes com diretorio temporario). */
+    public VideoArtifactService(Path projectRoot) {
+        this.projectRoot = projectRoot.toAbsolutePath().normalize();
+        this.videosDir = this.projectRoot.resolve("outputs/videos");
+    }
+
+    private static Path detectProjectRoot() {
         Path current = Path.of("").toAbsolutePath();
         if (Files.exists(current.resolve("ml-engine-python"))) {
-            this.projectRoot = current;
-        } else if (current.getFileName() != null
+            return current;
+        }
+        if (current.getFileName() != null
                 && current.getFileName().toString().equals("backend-spring")
                 && current.getParent() != null) {
-            this.projectRoot = current.getParent();
-        } else {
-            this.projectRoot = Path.of(System.getProperty("user.home"), "video-forge-ai");
+            return current.getParent();
         }
+        return Path.of(System.getProperty("user.home"), "video-forge-ai");
     }
 
     public List<VideoInfo> listVideos() throws IOException {
-        Path videosDir = projectRoot.resolve("outputs/videos");
-        if (!Files.exists(videosDir) || !Files.isDirectory(videosDir)) {
+        if (!Files.isDirectory(videosDir)) {
             return List.of();
         }
 
         try (Stream<Path> stream = Files.list(videosDir)) {
             return stream
                     .filter(Files::isRegularFile)
-                    .filter(p -> p.getFileName().toString().toLowerCase().endsWith(".mp4"))
+                    .filter(p -> hasMp4Extension(p.getFileName().toString()))
                     .sorted(Comparator.comparing(this::safeLastModified).reversed())
                     .map(this::toVideoInfo)
                     .toList();
         }
     }
 
+    /**
+     * Devolve o video pedido ou {@code null} quando o nome e invalido, tenta sair do diretorio
+     * de videos, nao e .mp4 ou o arquivo nao existe.
+     */
     public Resource loadVideoResource(String filename) {
         if (filename == null || filename.isBlank()) {
             return null;
         }
-        String cleanName = Path.of(filename).getFileName().toString();
-        if (!cleanName.equals(filename) || !cleanName.toLowerCase().endsWith(".mp4")) {
+
+        String cleanName;
+        try {
+            Path namePath = Path.of(filename).getFileName();
+            if (namePath == null) {
+                return null;
+            }
+            cleanName = namePath.toString();
+        } catch (InvalidPathException e) {
+            return null;
+        }
+        if (!cleanName.equals(filename) || !hasMp4Extension(cleanName)) {
             return null;
         }
 
-        Path videosDir = projectRoot.resolve("outputs/videos").toAbsolutePath().normalize();
         Path targetFile = videosDir.resolve(cleanName).normalize();
         if (!targetFile.startsWith(videosDir) || !Files.isRegularFile(targetFile)) {
             return null;
@@ -81,11 +122,15 @@ public class VideoArtifactService {
         if (request == null || request.prompt() == null || request.prompt().isBlank()) {
             throw new IllegalArgumentException("O campo 'prompt' e obrigatorio.");
         }
+        String prompt = request.prompt().trim();
+        if (prompt.length() > MAX_PROMPT_LENGTH) {
+            throw new IllegalArgumentException("O campo 'prompt' deve ter no maximo " + MAX_PROMPT_LENGTH + " caracteres.");
+        }
 
-        int frames = request.frames() != null ? request.frames() : 48;
-        int fps = request.fps() != null ? request.fps() : 16;
-        int width = request.width() != null ? request.width() : 640;
-        int height = request.height() != null ? request.height() : 360;
+        int frames = request.frames() != null ? request.frames() : DEFAULT_FRAMES;
+        int fps = request.fps() != null ? request.fps() : DEFAULT_FPS;
+        int width = request.width() != null ? request.width() : DEFAULT_WIDTH;
+        int height = request.height() != null ? request.height() : DEFAULT_HEIGHT;
 
         if (frames < 8 || frames > 180) {
             throw new IllegalArgumentException("O campo 'frames' deve estar entre 8 e 180.");
@@ -98,25 +143,23 @@ public class VideoArtifactService {
         }
 
         String safeFilename = resolveOutputFilename(request.filename());
-        Path videosDir = projectRoot.resolve("outputs/videos").toAbsolutePath().normalize();
         Files.createDirectories(videosDir);
         Path outputPath = videosDir.resolve(safeFilename).normalize();
         if (!outputPath.startsWith(videosDir)) {
             throw new IllegalArgumentException("Nome de arquivo invalido.");
         }
 
-        Path scriptPath = projectRoot.resolve("ml-engine-python/generate_video.py").toAbsolutePath().normalize();
-        Path checkpointPath = projectRoot.resolve("outputs/checkpoints/video_model_latest.pt").toAbsolutePath().normalize();
+        Path scriptPath = projectRoot.resolve("ml-engine-python/generate_video.py").normalize();
+        Path checkpointPath = projectRoot.resolve("outputs/checkpoints/video_model_latest.pt").normalize();
         if (!Files.isRegularFile(scriptPath)) {
             throw new IllegalStateException("Script generate_video.py nao encontrado em " + scriptPath);
         }
 
-        String pythonExec = resolvePythonExecutable();
         List<String> command = new ArrayList<>();
-        command.add(pythonExec);
+        command.add(resolvePythonExecutable());
         command.add(scriptPath.toString());
-        command.add("--prompt");
-        command.add(request.prompt().trim());
+        // Forma "--prompt=valor": um prompt iniciado por "-" nao e confundido com opcao pelo argparse.
+        command.add("--prompt=" + prompt);
         command.add("--frames");
         command.add(String.valueOf(frames));
         command.add("--fps");
@@ -132,26 +175,49 @@ public class VideoArtifactService {
             command.add(checkpointPath.toString());
         }
 
-        ProcessBuilder pb = new ProcessBuilder(command);
-        pb.directory(projectRoot.toFile());
-        pb.redirectErrorStream(true);
+        boolean outputExistedBefore = Files.exists(outputPath);
+        // A saida do processo vai para um arquivo: evita que o pipe encha e bloqueie o script,
+        // e garante que o timeout funcione mesmo se o processo travar.
+        Path logFile = Files.createTempFile("videoforge-generate-", ".log");
+        try {
+            ProcessBuilder pb = new ProcessBuilder(command);
+            pb.directory(projectRoot.toFile());
+            pb.redirectErrorStream(true);
+            pb.redirectOutput(logFile.toFile());
 
-        Process process = pb.start();
-        boolean finished = process.waitFor(120, TimeUnit.SECONDS);
-        String logs = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            Process process = pb.start();
+            boolean finished;
+            try {
+                finished = process.waitFor(GENERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                killProcessTree(process);
+                discardPartialOutput(outputPath, outputExistedBefore);
+                Thread.currentThread().interrupt();
+                throw e;
+            }
 
-        if (!finished) {
-            process.destroyForcibly();
-            throw new IllegalStateException("Tempo limite excedido ao gerar o video.");
-        }
-        if (process.exitValue() != 0) {
-            throw new IllegalStateException("Falha na geracao do video (exit=" + process.exitValue() + "): " + logs);
-        }
-        if (!Files.isRegularFile(outputPath)) {
-            throw new IllegalStateException("Arquivo de saida nao foi criado em " + outputPath);
-        }
+            if (!finished) {
+                killProcessTree(process);
+                discardPartialOutput(outputPath, outputExistedBefore);
+                throw new IllegalStateException("Tempo limite excedido ao gerar o video.");
+            }
 
-        return toVideoInfo(outputPath);
+            int exitCode = process.exitValue();
+            if (exitCode != 0) {
+                log.error("generate_video.py falhou (exit={}): {}", exitCode, readTail(logFile));
+                discardPartialOutput(outputPath, outputExistedBefore);
+                throw new IllegalStateException(
+                        "Falha na geracao do video (exit=" + exitCode + "). Veja os logs do servidor.");
+            }
+            if (!Files.isRegularFile(outputPath)) {
+                log.error("generate_video.py terminou sem erro mas sem criar o arquivo: {}", readTail(logFile));
+                throw new IllegalStateException("O script terminou sem criar o arquivo de saida.");
+            }
+
+            return toVideoInfo(outputPath);
+        } finally {
+            deleteQuietly(logFile);
+        }
     }
 
     public Map<String, Object> healthSummary() {
@@ -176,21 +242,30 @@ public class VideoArtifactService {
     }
 
     private String resolveOutputFilename(String requestedFilename) {
-        String baseName;
         if (requestedFilename == null || requestedFilename.isBlank()) {
-            baseName = "api_video_" + System.currentTimeMillis() + ".mp4";
-        } else {
-            String onlyName = Path.of(requestedFilename).getFileName().toString().trim();
-            if (onlyName.isEmpty() || onlyName.contains("..")) {
+            return "api_video_" + System.currentTimeMillis() + ".mp4";
+        }
+
+        String onlyName;
+        try {
+            Path namePath = Path.of(requestedFilename).getFileName();
+            if (namePath == null) {
                 throw new IllegalArgumentException("Nome de arquivo invalido.");
             }
-            String normalized = onlyName.replaceAll("[^a-zA-Z0-9._-]", "_");
-            if (!normalized.toLowerCase().endsWith(".mp4")) {
-                normalized = normalized + ".mp4";
-            }
-            baseName = normalized;
+            onlyName = namePath.toString().trim();
+        } catch (InvalidPathException e) {
+            throw new IllegalArgumentException("Nome de arquivo invalido.");
         }
-        return baseName;
+        if (onlyName.isEmpty() || onlyName.contains("..") || onlyName.length() > MAX_FILENAME_LENGTH) {
+            throw new IllegalArgumentException("Nome de arquivo invalido.");
+        }
+
+        String normalized = onlyName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return hasMp4Extension(normalized) ? normalized : normalized + ".mp4";
+    }
+
+    private static boolean hasMp4Extension(String name) {
+        return name.toLowerCase(Locale.ROOT).endsWith(".mp4");
     }
 
     private VideoInfo toVideoInfo(Path path) {
@@ -210,6 +285,36 @@ public class VideoArtifactService {
             return Files.getLastModifiedTime(path).toInstant();
         } catch (IOException e) {
             return Instant.EPOCH;
+        }
+    }
+
+    private static void killProcessTree(Process process) {
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
+    }
+
+    private static void discardPartialOutput(Path outputPath, boolean existedBefore) {
+        if (!existedBefore) {
+            deleteQuietly(outputPath);
+        }
+    }
+
+    private static void deleteQuietly(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // limpeza best-effort
+        }
+    }
+
+    private static String readTail(Path file) {
+        try {
+            String content = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+            return content.length() <= LOG_TAIL_CHARS
+                    ? content
+                    : content.substring(content.length() - LOG_TAIL_CHARS);
+        } catch (IOException e) {
+            return "(nao foi possivel ler o log do processo)";
         }
     }
 }
