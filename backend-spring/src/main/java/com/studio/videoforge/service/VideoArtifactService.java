@@ -1,11 +1,15 @@
 package com.studio.videoforge.service;
 
 import com.studio.videoforge.dto.VideoInfo;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +50,29 @@ public class VideoArtifactService {
         }
     }
 
+    public Resource loadVideoResource(String filename) {
+        if (filename == null || filename.isBlank()) {
+            return null;
+        }
+        String cleanName = Path.of(filename).getFileName().toString();
+        if (!cleanName.equals(filename) || !cleanName.toLowerCase().endsWith(".mp4")) {
+            return null;
+        }
+
+        Path videosDir = projectRoot.resolve("outputs/videos").toAbsolutePath().normalize();
+        Path targetFile = videosDir.resolve(cleanName).normalize();
+        if (!targetFile.startsWith(videosDir) || !Files.isRegularFile(targetFile)) {
+            return null;
+        }
+
+        try {
+            Resource resource = new UrlResource(targetFile.toUri());
+            return resource.exists() && resource.isReadable() ? resource : null;
+        } catch (MalformedURLException e) {
+            return null;
+        }
+    }
+
     public Map<String, Object> healthSummary() {
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("projectRoot", projectRoot.toString());
@@ -67,15 +94,15 @@ public class VideoArtifactService {
                     Files.getLastModifiedTime(path).toInstant()
             );
         } catch (IOException e) {
-            return new VideoInfo(path.getFileName().toString(), 0L, java.time.Instant.EPOCH);
+            return new VideoInfo(path.getFileName().toString(), 0L, Instant.EPOCH);
         }
     }
 
-    private java.time.Instant safeLastModified(Path path) {
+    private Instant safeLastModified(Path path) {
         try {
             return Files.getLastModifiedTime(path).toInstant();
         } catch (IOException e) {
-            return java.time.Instant.EPOCH;
+            return Instant.EPOCH;
         }
     }
 }

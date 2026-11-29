@@ -2,7 +2,12 @@ package com.studio.videoforge.controller;
 
 import com.studio.videoforge.dto.VideoInfo;
 import com.studio.videoforge.service.VideoArtifactService;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,5 +33,18 @@ public class VideoArtifactController {
     @GetMapping("/videos")
     public List<VideoInfo> listVideos() throws IOException {
         return artifactService.listVideos();
+    }
+
+    @GetMapping("/videos/{filename:.+}")
+    public ResponseEntity<Resource> getVideo(@PathVariable String filename) {
+        Resource resource = artifactService.loadVideoResource(filename);
+        if (resource == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("video/mp4"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
+                .body(resource);
     }
 }
