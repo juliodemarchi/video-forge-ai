@@ -1,6 +1,5 @@
 package com.studio.videoforge.controller;
 
-
 import com.studio.videoforge.dto.GenerateVideoRequest;
 import com.studio.videoforge.dto.VideoInfo;
 import com.studio.videoforge.service.VideoArtifactService;
@@ -24,6 +23,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api")
 public class VideoArtifactController {
+
+    private static final MediaType VIDEO_MP4 = MediaType.parseMediaType("video/mp4");
 
     private final VideoArtifactService artifactService;
 
@@ -49,7 +50,7 @@ public class VideoArtifactController {
         }
 
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType("video/mp4"))
+                .contentType(VIDEO_MP4)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
                 .body(resource);
     }
@@ -62,14 +63,17 @@ public class VideoArtifactController {
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<?> handleBadRequest(IllegalArgumentException ex) {
-        String msg = ex.getMessage() != null ? ex.getMessage() : "Requisicao invalida";
-        return ResponseEntity.badRequest().body(Map.of("error", msg));
+    public ResponseEntity<Map<String, String>> handleBadRequest(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest().body(errorBody(ex, "Requisicao invalida"));
     }
 
     @ExceptionHandler({IOException.class, InterruptedException.class, IllegalStateException.class})
-    public ResponseEntity<?> handleServerError(Exception ex) {
-        String msg = ex.getMessage() != null ? ex.getMessage() : "Erro interno na geracao";
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", msg));
+    public ResponseEntity<Map<String, String>> handleServerError(Exception ex) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(errorBody(ex, "Erro interno na geracao"));
+    }
+
+    private static Map<String, String> errorBody(Exception ex, String fallback) {
+        return Map.of("error", ex.getMessage() != null ? ex.getMessage() : fallback);
     }
 }
