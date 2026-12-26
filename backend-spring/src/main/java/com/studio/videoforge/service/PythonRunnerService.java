@@ -19,7 +19,8 @@ public class PythonRunnerService {
 
     private final Path projectRoot;
 
-    public PythonRunnerService() {
+        private final VideoArtifactService videoArtifactService;
+public PythonRunnerService() {
         Path cwd = Paths.get("").toAbsolutePath().normalize();
         if (Files.exists(cwd.resolve("ml-engine-python"))) {
             this.projectRoot = cwd;
@@ -28,6 +29,7 @@ public class PythonRunnerService {
         } else {
             this.projectRoot = Paths.get(System.getProperty("user.home"), "video-forge-ai");
         }
+        this.videoArtifactService = new VideoArtifactService(this.projectRoot.resolve("outputs/videos"));
     }
 
     private String resolvePythonExecutable() {
@@ -56,8 +58,13 @@ public class PythonRunnerService {
     }
 
     public JobResponse runGeneration(GenerateRequest request) {
-        String fileName = request.resolvedOutputFileName();
-        Path outputPath = projectRoot.resolve("outputs/videos").resolve(fileName);
+        String allocatedName;
+        try {
+            allocatedName = videoArtifactService.allocateNextVideoFilename();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Falha ao alocar nome sequencial de vídeo", e);
+        }
+        Path outputPath = videoArtifactService.resolveSafeVideoPath(allocatedName);
 
         List<String> command = new ArrayList<>();
         command.add(resolvePythonExecutable());
