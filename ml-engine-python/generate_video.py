@@ -272,6 +272,9 @@ def encode_mp4(frames_dir: Path, output_mp4: Path, fps: int = 12, crf: int = 20)
     subprocess.run(cmd, check=True)
 
 
+def _ensure_parent(p):
+    Path(p).parent.mkdir(parents=True, exist_ok=True)
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Gera video .mp4 a partir de prompt")
     parser.add_argument("--prompt", required=True, type=str)

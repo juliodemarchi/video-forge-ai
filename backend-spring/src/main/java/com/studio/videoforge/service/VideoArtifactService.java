@@ -243,7 +243,11 @@ public class VideoArtifactService {
 
     private String resolveOutputFilename(String requestedFilename) {
         if (requestedFilename == null || requestedFilename.isBlank()) {
-            return "api_video_" + System.currentTimeMillis() + ".mp4";
+            try {
+                return allocateNextVideoFilename();
+            } catch (IOException e) {
+                throw new IllegalStateException("Falha ao alocar nome sequencial de video.", e);
+            }
         }
 
         String onlyName;
@@ -316,5 +320,46 @@ public class VideoArtifactService {
         } catch (IOException e) {
             return "(nao foi possivel ler o log do processo)";
         }
+    }
+
+    private static final java.util.regex.Pattern VIDEO_NAME_PATTERN =
+            java.util.regex.Pattern.compile("^video\\d{2,}\\.mp4$");
+    private static final java.util.regex.Pattern VIDEO_SEQ_PATTERN =
+            java.util.regex.Pattern.compile("^video(\\d{2,})\\.mp4$");
+    private final Object sequenceLock = new Object();
+
+    public String allocateNextVideoFilename() throws java.io.IOException {
+        synchronized (sequenceLock) {
+            java.nio.file.Files.createDirectories(videosDir);
+            int maxSeq = 0;
+            try (var stream = java.nio.file.Files.list(videosDir)) {
+                for (java.nio.file.Path p : stream.toList()) {
+                    if (!java.nio.file.Files.isRegularFile(p)) continue;
+                    var m = VIDEO_SEQ_PATTERN.matcher(p.getFileName().toString());
+                    if (m.matches()) {
+                        int n = Integer.parseInt(m.group(1));
+                        if (n > maxSeq) maxSeq = n;
+                    }
+                }
+            }
+            String candidate = String.format("video%02d.mp4", maxSeq + 1);
+            resolveSafeVideoPath(candidate);
+            return candidate;
+        }
+    }
+
+    public java.nio.file.Path resolveSafeVideoPath(String filename) {
+        if (filename == null || filename.indexOf(0) >= 0) {
+            throw new IllegalArgumentException("Nome de vídeo inválido");
+        }
+        if (!VIDEO_NAME_PATTERN.matcher(filename).matches()) {
+            throw new IllegalArgumentException("Nome de vídeo inválido");
+        }
+        java.nio.file.Path baseDir = videosDir.toAbsolutePath().normalize();
+        java.nio.file.Path target = baseDir.resolve(filename).normalize();
+        if (!target.startsWith(baseDir) || !baseDir.equals(target.getParent())) {
+            throw new IllegalArgumentException("Caminho fora do diretório permitido");
+        }
+        return target;
     }
 }
