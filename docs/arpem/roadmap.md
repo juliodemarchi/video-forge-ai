@@ -1,0 +1,31 @@
+# ARPEM — Roadmap de Evolução e Changelog Vivo
+
+## Fases do Projeto
+
+### Fase 1 — Base, Segurança Local e Testes (Concluída)
+- [x] Estrutura Spring Boot 3.4.0 / Java 21 + `ml-engine-python`.
+- [x] Validação canônica de caminhos contra *path traversal* em `VideoArtifactService`.
+- [x] Validação local de renderização FFmpeg (`libx264`, `yuv420p`, `-t` ao áudio, `+faststart`).
+- [x] Merge `42015f2` na `main` com expansão da suíte de testes.
+
+### Fase 2 — Concorrência, Idempotência e Resiliência (Próxima)
+- [ ] Extrair interface `VideoSequenceAllocator` com fallback local e suporte a lock em arquivo / JDBC.
+- [ ] Adicionar `Idempotency-Key` no `POST /api/videos/generate`.
+- [ ] Estruturar máquina de estados do job (`PENDENTE` → `GERANDO_MIDIA` → `SINCRONIZANDO` → `RENDERIZANDO` → `CONCLUIDO` / `FALHOU`).
+- [ ] Separar erros transitórios (*retry* com *backoff*) de permanentes (DLQ).
+
+### Fase 3 — Pipeline de Short e Link Compartilhável
+- [ ] Evoluir o contrato de entrada de prompt simples para JSON multi-cena (roteiro, *overlays* e durações).
+- [ ] Integrar TTS com *timestamps* e geração de legendas (`.srt`/`.ass`) na composição FFmpeg.
+- [ ] Implementar autenticação e `ownerId` em jobs/vídeos (anti-IDOR).
+- [ ] Publicar demo com HTTPS, *rate limit* e armazenamento desacoplado.
+
+### Fase 4 — Acabamento de Portfólio (Ótica Pleno)
+- [ ] GitHub Actions (testes Java + lint Python).
+- [ ] `docker-compose.yml` e `.env.example`.
+- [ ] ADRs atualizadas cobrindo *trade-offs* de custo, fila, armazenamento e renderização.
+
+## Changelog Vivo
+- **2026-12-26:** Documentação migrada do Google Drive para `docs/arpem/` e `docs/adr/`.
+- **2026-12-26:** Merge `42015f2` (`feat/async-job-pipeline` → `main`) concluído e branch removida.
+- **2026-12-22:** Auditoria inicial do repositório em `f0561ce` e validação de 11 testes Maven.
