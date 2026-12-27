@@ -1,0 +1,56 @@
+package com.studio.videoforge.job;
+
+import com.studio.videoforge.render.VideoSpec;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@Profile("jobs")
+public class VideoJobService {
+
+    /** Dono fixo ate existir login; as consultas ja filtram por dono. */
+    static final UUID LOCAL_OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    static final int MAX_ACTIVE_JOBS = 20;
+
+    private final VideoJobRepository repository;
+
+    public VideoJobService(VideoJobRepository repository) {
+        this.repository = repository;
+    }
+
+    public VideoJob submit(String idempotencyKey, VideoSpec spec) {
+        if (!idempotencyKey.matches("[\\x21-\\x7E]{1,100}")) {
+            throw new IllegalArgumentException("Idempotency-Key deve ter de 1 a 100 caracteres ASCII, sem espacos.");
+        }
+        Optional<VideoJob> existing = repository.findByKey(LOCAL_OWNER, idempotencyKey);
+        if (existing.isPresent()) {
+            return sameRequest(existing.get(), spec);
+        }
+        if (repository.countActive() >= MAX_ACTIVE_JOBS) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Fila cheia. Tente mais tarde.");
+        }
+        VideoJob job = VideoJob.novo(LOCAL_OWNER, idempotencyKey, spec, Instant.now());
+        if (repository.insertIfAbsent(job)) {
+            return job;
+        }
+        // Outra requisicao com a mesma chave venceu a corrida.
+        return sameRequest(repository.findByKey(LOCAL_OWNER, idempotencyKey).orElseThrow(), spec);
+    }
+
+    public Optional<VideoJob> find(UUID id) {
+        return repository.findByIdAndOwner(id, LOCAL_OWNER);
+    }
+
+    private static VideoJob sameRequest(VideoJob existing, VideoSpec spec) {
+        if (!existing.spec().equals(spec)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Idempotency-Key ja usada com outro conteudo.");
+        }
+        return existing;
+    }
+}

@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class VideoSequenceAllocatorTest {
@@ -97,7 +98,9 @@ class VideoSequenceAllocatorTest {
     @Test
     void springSelectsAllocatorByProperty() {
         ApplicationContextRunner runner =
-                new ApplicationContextRunner().withUserConfiguration(VideoForgeApplication.class);
+                new ApplicationContextRunner()
+                        .withInitializer(new ConfigDataApplicationContextInitializer())
+                        .withUserConfiguration(VideoForgeApplication.class);
         runner.run(ctx -> {
             assertInstanceOf(FileLockVideoSequenceAllocator.class, ctx.getBean(VideoSequenceAllocator.class));
             ctx.getBean(PythonRunnerService.class);

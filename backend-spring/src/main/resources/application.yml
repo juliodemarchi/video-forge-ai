@@ -1,0 +1,4 @@
+spring:
+  autoconfigure:
+    # Sem o profile "jobs" a aplicacao sobe sem banco de dados.
+    exclude: org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration

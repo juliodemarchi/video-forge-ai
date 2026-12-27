@@ -1,0 +1,203 @@
+package com.studio.videoforge.job;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.studio.videoforge.render.RenderException;
+import com.studio.videoforge.render.VideoRenderer;
+import com.studio.videoforge.render.VideoSpec;
+import com.studio.videoforge.service.VideoArtifactService;
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("jobs")
+class VideoJobIntegrationTest {
+
+    private static EmbeddedPostgres postgres;
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) throws IOException {
+        postgres = EmbeddedPostgres.start();
+        registry.add("spring.datasource.url", () -> postgres.getJdbcUrl("postgres", "postgres"));
+        registry.add("spring.datasource.username", () -> "postgres");
+    }
+
+    @AfterAll
+    static void stopDatabase() throws IOException {
+        postgres.close();
+    }
+
+    @TempDir
+    Path root;
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcClient jdbc;
+    @Autowired VideoJobRepository repository;
+    @Autowired VideoJobService service;
+
+    // Substitui o worker em segundo plano: os testes executam a fila passo a passo.
+    @TestBean VideoJobWorker backgroundWorker;
+
+    static VideoJobWorker backgroundWorker() {
+        return new VideoJobWorker(null, null, null) {
+            @Override
+            void start() {
+                // nao inicia a thread
+            }
+        };
+    }
+
+    private final VideoSpec spec = VideoSpec.of("gato", null, null, null, null);
+
+    @BeforeEach
+    void clean() {
+        jdbc.sql("DELETE FROM video_job").update();
+    }
+
+    private VideoJobWorker worker(VideoRenderer renderer) {
+        return new VideoJobWorker(repository, renderer, new VideoArtifactService(root));
+    }
+
+    private ResultActions submit(String key, String prompt) throws Exception {
+        return mvc.perform(post("/api/videos/jobs").header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"prompt\":\"" + prompt + "\"}"));
+    }
+
+    @Test
+    void submitsRunsAndReportsJob() throws Exception {
+        String location = submit("k1", "gato").andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDENTE"))
+                .andReturn().getResponse().getHeader("Location");
+
+        VideoJobWorker worker = worker((s, out) -> write(out));
+        assertTrue(worker.runNext());
+        assertFalse(worker.runNext());
+
+        UUID id = UUID.fromString(location.substring(location.lastIndexOf('/') + 1));
+        mvc.perform(get(location)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONCLUIDO"))
+                .andExpect(jsonPath("$.videoUrl").value("/api/videos/" + id + ".mp4"));
+        assertTrue(Files.exists(root.resolve("outputs/videos/" + id + ".mp4")));
+
+        submit("k1", "gato").andExpect(status().isAccepted()).andExpect(header().string("Location", location));
+        submit("k1", "cachorro").andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void rejectsBadRequestsAndUnknownJobs() throws Exception {
+        submit("k", "").andExpect(status().isBadRequest());
+        submit("com espaco", "gato").andExpect(status().isBadRequest());
+        mvc.perform(post("/api/videos/jobs").contentType(MediaType.APPLICATION_JSON).content("{\"prompt\":\"gato\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/videos/jobs/" + UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/videos/jobs/nao-e-uuid")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void doesNotExposeJobsOfAnotherOwner() throws Exception {
+        VideoJob other = VideoJob.novo(UUID.randomUUID(), "k", spec, Instant.now());
+        repository.insertIfAbsent(other);
+        mvc.perform(get("/api/videos/jobs/" + other.id())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void concurrentSubmitsWithSameKeyCreateOneJob() throws Exception {
+        List<Callable<UUID>> calls = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            calls.add(() -> service.submit("mesma", spec).id());
+        }
+        Set<UUID> ids = new HashSet<>();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            for (Future<UUID> f : pool.invokeAll(calls)) {
+                ids.add(f.get());
+            }
+        }
+        assertEquals(1, ids.size());
+        assertEquals(1, repository.countActive());
+    }
+
+    @Test
+    void fullQueueRejectsNewJobsButAcceptsRepeatedOnes() throws Exception {
+        for (int i = 0; i < VideoJobService.MAX_ACTIVE_JOBS; i++) {
+            service.submit("k" + i, spec);
+        }
+        submit("extra", "gato").andExpect(status().isTooManyRequests());
+        submit("k0", "gato").andExpect(status().isAccepted());
+    }
+
+    @Test
+    void transientFailureWaitsAndPermanentFailureStops() throws Exception {
+        VideoJob retry = service.submit("transitoria", spec);
+        VideoJobWorker failing = worker((s, out) -> {
+            write(out);
+            throw new RenderException("TEMPO_ESGOTADO", true, "timeout", null);
+        });
+        assertTrue(failing.runNext());
+        assertFalse(failing.runNext());
+        assertEquals(JobStatus.PENDENTE, service.find(retry.id()).orElseThrow().status());
+        assertFalse(Files.exists(root.resolve("outputs/jobs/" + retry.filename())));
+        assertFalse(Files.exists(root.resolve("outputs/videos/" + retry.filename())));
+
+        VideoJob fatal = service.submit("permanente", spec);
+        worker((s, out) -> {
+            throw new RenderException("FALHA_NO_GERADOR", false, "erro", null);
+        }).runNext();
+        VideoJob result = service.find(fatal.id()).orElseThrow();
+        assertEquals(JobStatus.FALHOU, result.status());
+        assertEquals("FALHA_NO_GERADOR", result.erroCodigo());
+    }
+
+    @Test
+    void interruptedJobReturnsToQueue() {
+        VideoJob job = service.submit("k", spec);
+        repository.update(job.iniciar(), JobStatus.PENDENTE);
+
+        worker((s, out) -> { }).requeueInterrupted();
+
+        VideoJob result = service.find(job.id()).orElseThrow();
+        assertEquals(JobStatus.PENDENTE, result.status());
+        assertEquals("INTERROMPIDO", result.erroCodigo());
+    }
+
+    private static void write(Path out) {
+        try {
+            Files.writeString(out, "mp4");
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+}

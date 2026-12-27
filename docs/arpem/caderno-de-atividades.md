@@ -10,13 +10,13 @@
 
 ### 2. Arquitetura de Sistemas (System Design)
 - [x] `VideoSequenceAllocator` isolado fora da JVM (lock em arquivo ou sequência transacional).
-- [ ] `Idempotency-Key` no `POST /api/videos/generate`.
-- [ ] Fila assíncrona com máquina de estados explícita, *retry* com *backoff* e DLQ.
+- [x] `Idempotency-Key` em `POST /api/videos/jobs`.
+- [x] Fila assíncrona com máquina de estados explícita e *retry* com *backoff*.
 - [ ] Orquestração multi-cena via JSON (texto, overlay, duração e mídia por cena).
 
 ### 3. Domain-Driven Design (DDD)
 - [ ] Linguagem Ubíqua consolidada entre `Job`, `Cena`, `Artefato` e `Owner`.
-- [ ] Transições de estado do job protegidas dentro da entidade/agregado.
+- [x] Transições de estado do job protegidas dentro da entidade/agregado.
 
 ### 4. Redes e Segurança (Networking & AppSec)
 - [x] Proteção contra *path traversal* com validação canônica em `VideoArtifactService`.

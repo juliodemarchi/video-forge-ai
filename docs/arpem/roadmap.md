@@ -10,10 +10,9 @@
 
 ### Fase 2 — Concorrência, Idempotência e Resiliência (Próxima)
 - [x] Extrair interface `VideoSequenceAllocator` com fallback local e lock em arquivo.
-- [ ] Allocator via JDBC (quando houver banco de dados).
-- [ ] Adicionar `Idempotency-Key` no `POST /api/videos/generate`.
-- [ ] Estruturar máquina de estados do job (`PENDENTE` → `GERANDO_MIDIA` → `SINCRONIZANDO` → `RENDERIZANDO` → `CONCLUIDO` / `FALHOU`).
-- [ ] Separar erros transitórios (*retry* com *backoff*) de permanentes (DLQ).
+- [x] `Idempotency-Key` em `POST /api/videos/jobs` (o `POST /api/videos/generate` síncrono segue sem ela).
+- [x] Estruturar máquina de estados do job (`PENDENTE` → `EXECUTANDO` → `CONCLUIDO` / `FALHOU`), persistida em Postgres.
+- [x] Separar erros transitórios (*retry* com *backoff*) de permanentes (`FALHOU` + `erro_codigo` no lugar de DLQ).
 
 ### Fase 3 — Pipeline de Short e Link Compartilhável
 - [ ] Evoluir o contrato de entrada de prompt simples para JSON multi-cena (roteiro, *overlays* e durações).
