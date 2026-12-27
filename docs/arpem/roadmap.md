@@ -9,7 +9,8 @@
 - [x] Merge `42015f2` na `main` com expansão da suíte de testes.
 
 ### Fase 2 — Concorrência, Idempotência e Resiliência (Próxima)
-- [ ] Extrair interface `VideoSequenceAllocator` com fallback local e suporte a lock em arquivo / JDBC.
+- [x] Extrair interface `VideoSequenceAllocator` com fallback local e lock em arquivo.
+- [ ] Allocator via JDBC (quando houver banco de dados).
 - [ ] Adicionar `Idempotency-Key` no `POST /api/videos/generate`.
 - [ ] Estruturar máquina de estados do job (`PENDENTE` → `GERANDO_MIDIA` → `SINCRONIZANDO` → `RENDERIZANDO` → `CONCLUIDO` / `FALHOU`).
 - [ ] Separar erros transitórios (*retry* com *backoff*) de permanentes (DLQ).

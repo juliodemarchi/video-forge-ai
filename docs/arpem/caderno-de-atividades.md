@@ -9,7 +9,7 @@
 - [ ] Observabilidade estruturada (`correlationId` / `jobId` nos logs e métricas básicas).
 
 ### 2. Arquitetura de Sistemas (System Design)
-- [ ] `VideoSequenceAllocator` isolado fora da JVM (lock em arquivo ou sequência transacional).
+- [x] `VideoSequenceAllocator` isolado fora da JVM (lock em arquivo ou sequência transacional).
 - [ ] `Idempotency-Key` no `POST /api/videos/generate`.
 - [ ] Fila assíncrona com máquina de estados explícita, *retry* com *backoff* e DLQ.
 - [ ] Orquestração multi-cena via JSON (texto, overlay, duração e mídia por cena).

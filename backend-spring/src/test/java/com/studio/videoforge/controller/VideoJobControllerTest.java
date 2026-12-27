@@ -4,11 +4,14 @@ import com.studio.videoforge.dto.GenerateRequest;
 import com.studio.videoforge.dto.JobResponse;
 import com.studio.videoforge.dto.TrainRequest;
 import com.studio.videoforge.service.PythonRunnerService;
+import com.studio.videoforge.service.VideoArtifactService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -65,6 +68,10 @@ class VideoJobControllerTest {
     private static final class FakePythonRunnerService extends PythonRunnerService {
         private int generateCalls;
         private int trainCalls;
+
+        private FakePythonRunnerService() {
+            super(new VideoArtifactService(Path.of("")));
+        }
 
         @Override
         public JobResponse runGeneration(GenerateRequest request) {

@@ -41,17 +41,27 @@ public class VideoArtifactService {
 
     private final Path projectRoot;
     private final Path videosDir;
+    private final VideoSequenceAllocator sequenceAllocator;
 
     /** Construtor usado pelo Spring: detecta a raiz do projeto a partir do diretorio atual. */
     @Autowired
-    public VideoArtifactService() {
-        this(detectProjectRoot());
+    public VideoArtifactService(VideoSequenceAllocator sequenceAllocator) {
+        this(detectProjectRoot(), sequenceAllocator);
     }
 
     /** Permite apontar a raiz do projeto explicitamente (usado nos testes com diretorio temporario). */
     public VideoArtifactService(Path projectRoot) {
+        this(projectRoot, new FileLockVideoSequenceAllocator());
+    }
+
+    public VideoArtifactService(Path projectRoot, VideoSequenceAllocator sequenceAllocator) {
         this.projectRoot = projectRoot.toAbsolutePath().normalize();
         this.videosDir = this.projectRoot.resolve("outputs/videos");
+        this.sequenceAllocator = sequenceAllocator;
+    }
+
+    Path projectRoot() {
+        return projectRoot;
     }
 
     private static Path detectProjectRoot() {
@@ -324,28 +334,11 @@ public class VideoArtifactService {
 
     private static final java.util.regex.Pattern VIDEO_NAME_PATTERN =
             java.util.regex.Pattern.compile("^video\\d{2,}\\.mp4$");
-    private static final java.util.regex.Pattern VIDEO_SEQ_PATTERN =
-            java.util.regex.Pattern.compile("^video(\\d{2,})\\.mp4$");
-    private final Object sequenceLock = new Object();
 
-    public String allocateNextVideoFilename() throws java.io.IOException {
-        synchronized (sequenceLock) {
-            java.nio.file.Files.createDirectories(videosDir);
-            int maxSeq = 0;
-            try (var stream = java.nio.file.Files.list(videosDir)) {
-                for (java.nio.file.Path p : stream.toList()) {
-                    if (!java.nio.file.Files.isRegularFile(p)) continue;
-                    var m = VIDEO_SEQ_PATTERN.matcher(p.getFileName().toString());
-                    if (m.matches()) {
-                        int n = Integer.parseInt(m.group(1));
-                        if (n > maxSeq) maxSeq = n;
-                    }
-                }
-            }
-            String candidate = String.format("video%02d.mp4", maxSeq + 1);
-            resolveSafeVideoPath(candidate);
-            return candidate;
-        }
+    public String allocateNextVideoFilename() throws IOException {
+        String candidate = sequenceAllocator.allocateNextFilename(videosDir);
+        resolveSafeVideoPath(candidate);
+        return candidate;
     }
 
     public java.nio.file.Path resolveSafeVideoPath(String filename) {

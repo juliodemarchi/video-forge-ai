@@ -10,7 +10,6 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -18,18 +17,11 @@ import java.util.List;
 public class PythonRunnerService {
 
     private final Path projectRoot;
+    private final VideoArtifactService videoArtifactService;
 
-        private final VideoArtifactService videoArtifactService;
-public PythonRunnerService() {
-        Path cwd = Paths.get("").toAbsolutePath().normalize();
-        if (Files.exists(cwd.resolve("ml-engine-python"))) {
-            this.projectRoot = cwd;
-        } else if (Files.exists(cwd.getParent() != null ? cwd.getParent().resolve("ml-engine-python") : cwd)) {
-            this.projectRoot = cwd.getParent().normalize();
-        } else {
-            this.projectRoot = Paths.get(System.getProperty("user.home"), "video-forge-ai");
-        }
-        this.videoArtifactService = new VideoArtifactService(this.projectRoot.resolve("outputs/videos"));
+    public PythonRunnerService(VideoArtifactService videoArtifactService) {
+        this.videoArtifactService = videoArtifactService;
+        this.projectRoot = videoArtifactService.projectRoot();
     }
 
     private String resolvePythonExecutable() {
