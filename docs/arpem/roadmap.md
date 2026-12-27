@@ -15,7 +15,8 @@
 - [x] Separar erros transitórios (*retry* com *backoff*) de permanentes (`FALHOU` + `erro_codigo` no lugar de DLQ).
 
 ### Fase 3 — Pipeline de Short e Link Compartilhável
-- [ ] Evoluir o contrato de entrada de prompt simples para JSON multi-cena (roteiro, *overlays* e durações).
+- [x] Contrato JSON multi-cena (roteiro, *overlays* e durações), na ADR 0002.
+- [ ] Render multi-cena vertical a partir do roteiro.
 - [ ] Integrar TTS com *timestamps* e geração de legendas (`.srt`/`.ass`) na composição FFmpeg.
 - [ ] Implementar autenticação e `ownerId` em jobs/vídeos (anti-IDOR).
 - [ ] Publicar demo com HTTPS, *rate limit* e armazenamento desacoplado.

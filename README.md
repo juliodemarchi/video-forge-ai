@@ -4,7 +4,9 @@ Sistema híbrido de **Text-to-Video** combinando **Java 21 + Spring Boot 3.4** (
 
 ## Jobs de geração (profile `jobs`)
 
-Sem o profile, a API sobe sem banco. Com ele, os vídeos entram em uma fila salva no Postgres, processada um job por vez.
+Sem o profile, a API sobe sem banco. Com ele, os vídeos entram em uma fila salva no Postgres.
+
+> **Em construção:** os roteiros já são validados e salvos, mas ficam em `PENDENTE` até o render multi-cena da etapa 2.2.
 
 ```bash
 docker compose up -d
@@ -17,10 +19,11 @@ Para usar outro Postgres, defina `DB_URL`, `DB_USER` e `DB_PASSWORD`.
 ```bash
 curl -i -X POST localhost:8080/api/videos/jobs \
   -H 'Content-Type: application/json' -H 'Idempotency-Key: teste-1' \
-  -d '{"prompt":"rapaz andando na cidade"}'
+  -d '{"versao":1,"titulo":"Teste","cenas":[{"narracao":"Olá!","visual":{"tipo":"COR","valor":"#1E3A2F"}}]}'
 curl localhost:8080/api/videos/jobs/<id>
 ```
 
+- Formato do roteiro: [ADR 0002](docs/adr/0002-roteiro-multicena.md).
 - Estados: `PENDENTE` → `EXECUTANDO` → `CONCLUIDO` ou `FALHOU`. Falhas transitórias têm até 3 tentativas.
 - Repetir a mesma `Idempotency-Key` devolve o mesmo job; com outro conteúdo, a resposta é 422.
 - Rode apenas uma instância da aplicação por banco.

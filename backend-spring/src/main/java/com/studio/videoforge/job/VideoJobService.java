@@ -1,6 +1,6 @@
 package com.studio.videoforge.job;
 
-import com.studio.videoforge.render.VideoSpec;
+import com.studio.videoforge.roteiro.Roteiro;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,31 +23,31 @@ public class VideoJobService {
         this.repository = repository;
     }
 
-    public VideoJob submit(String idempotencyKey, VideoSpec spec) {
+    public VideoJob submit(String idempotencyKey, Roteiro roteiro) {
         if (!idempotencyKey.matches("[\\x21-\\x7E]{1,100}")) {
             throw new IllegalArgumentException("Idempotency-Key deve ter de 1 a 100 caracteres ASCII, sem espacos.");
         }
         Optional<VideoJob> existing = repository.findByKey(LOCAL_OWNER, idempotencyKey);
         if (existing.isPresent()) {
-            return sameRequest(existing.get(), spec);
+            return sameRequest(existing.get(), roteiro);
         }
         if (repository.countActive() >= MAX_ACTIVE_JOBS) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Fila cheia. Tente mais tarde.");
         }
-        VideoJob job = VideoJob.novo(LOCAL_OWNER, idempotencyKey, spec, Instant.now());
+        VideoJob job = VideoJob.novo(LOCAL_OWNER, idempotencyKey, roteiro, Instant.now());
         if (repository.insertIfAbsent(job)) {
             return job;
         }
         // Outra requisicao com a mesma chave venceu a corrida.
-        return sameRequest(repository.findByKey(LOCAL_OWNER, idempotencyKey).orElseThrow(), spec);
+        return sameRequest(repository.findByKey(LOCAL_OWNER, idempotencyKey).orElseThrow(), roteiro);
     }
 
     public Optional<VideoJob> find(UUID id) {
         return repository.findByIdAndOwner(id, LOCAL_OWNER);
     }
 
-    private static VideoJob sameRequest(VideoJob existing, VideoSpec spec) {
-        if (!existing.spec().equals(spec)) {
+    private static VideoJob sameRequest(VideoJob existing, Roteiro roteiro) {
+        if (!existing.roteiro().equals(roteiro)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "Idempotency-Key ja usada com outro conteudo.");
         }

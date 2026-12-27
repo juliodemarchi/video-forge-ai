@@ -1,17 +1,21 @@
 package com.studio.videoforge.job;
 
-import com.studio.videoforge.render.VideoSpec;
+import com.studio.videoforge.roteiro.Roteiro;
+import com.studio.videoforge.roteiro.RoteiroParser;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,8 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("jobs")
 public class VideoJobsApiController {
 
-    record CreateJobRequest(String prompt, Integer frames, Integer fps, Integer width, Integer height) {
-    }
+    static final int MAX_BODY_BYTES = 64 * 1024;
 
     record JobView(UUID id, JobStatus status, int tentativas, String erroCodigo, Instant criadoEm, String videoUrl) {
         static JobView of(VideoJob job) {
@@ -38,10 +41,15 @@ public class VideoJobsApiController {
         this.service = service;
     }
 
-    @PostMapping
-    ResponseEntity<JobView> create(@RequestHeader("Idempotency-Key") String key, @RequestBody CreateJobRequest body) {
-        VideoSpec spec = VideoSpec.of(body.prompt(), body.frames(), body.fps(), body.width(), body.height());
-        VideoJob job = service.submit(key, spec);
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<JobView> create(@RequestHeader("Idempotency-Key") String key, InputStream body)
+            throws IOException {
+        byte[] json = body.readNBytes(MAX_BODY_BYTES + 1);
+        if (json.length > MAX_BODY_BYTES) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "O roteiro passa de 64 KB.");
+        }
+        Roteiro roteiro = RoteiroParser.parse(json);
+        VideoJob job = service.submit(key, roteiro);
         return ResponseEntity.accepted()
                 .location(URI.create("/api/videos/jobs/" + job.id()))
                 .body(JobView.of(job));

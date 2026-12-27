@@ -3,8 +3,11 @@ package com.studio.videoforge.job;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.studio.videoforge.render.VideoSpec;
+import com.studio.videoforge.roteiro.Cena;
+import com.studio.videoforge.roteiro.Roteiro;
+import com.studio.videoforge.roteiro.Visual;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -12,7 +15,7 @@ class VideoJobTest {
 
     private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
     private final VideoJob novo =
-            VideoJob.novo(UUID.randomUUID(), "k", VideoSpec.of("gato", null, null, null, null), T0);
+            VideoJob.novo(UUID.randomUUID(), "k", new Roteiro(1, "Gato", List.of(new Cena("Oi.", null, null, new Visual.Cor("#000000")))), T0);
 
     @Test
     void transientFailureRetriesWithBackoffThenFails() {

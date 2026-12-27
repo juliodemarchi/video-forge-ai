@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -131,7 +132,7 @@ class VideoArtifactServiceTest {
         VideoArtifactService service = new VideoArtifactService(tempRoot);
         Map<String, Object> health = service.healthSummary();
 
-        assertEquals(tempRoot.toString(), health.get("projectRoot"));
+        assertFalse(health.toString().contains(tempRoot.toString()));
         assertEquals(true, health.get("datasetExists"));
         assertEquals(true, health.get("checkpointExists"));
         assertEquals(1, health.get("videosCount"));

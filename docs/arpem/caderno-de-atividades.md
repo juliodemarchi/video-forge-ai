@@ -16,7 +16,7 @@
 - [ ] Orquestração multi-cena via JSON (texto, overlay, duração e mídia por cena).
 
 ### 3. Domain-Driven Design (DDD)
-- [ ] Linguagem Ubíqua consolidada entre `Job`, `Cena`, `Artefato` e `Owner`.
+- [x] Linguagem Ubíqua consolidada no glossário da ADR 0002.
 - [x] Transições de estado do job protegidas dentro da entidade/agregado.
 
 ### 4. Redes e Segurança (Networking & AppSec)

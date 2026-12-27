@@ -4,7 +4,6 @@ import com.studio.videoforge.dto.GenerateVideoRequest;
 import com.studio.videoforge.dto.VideoInfo;
 import com.studio.videoforge.render.PythonVideoRenderer;
 import com.studio.videoforge.render.RenderException;
-import com.studio.videoforge.render.VideoRenderer;
 import com.studio.videoforge.render.VideoSpec;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
@@ -34,7 +33,7 @@ public class VideoArtifactService {
     private final Path projectRoot;
     private final Path videosDir;
     private final VideoSequenceAllocator sequenceAllocator;
-    private final VideoRenderer renderer;
+    private final PythonVideoRenderer renderer;
 
     /** Construtor usado pelo Spring: detecta a raiz do projeto a partir do diretorio atual. */
     @Autowired
@@ -163,7 +162,6 @@ public class VideoArtifactService {
 
     public Map<String, Object> healthSummary() {
         Map<String, Object> status = new LinkedHashMap<>();
-        status.put("projectRoot", projectRoot.toString());
         status.put("datasetExists", Files.exists(projectRoot.resolve("data/dataset.jsonl")));
         status.put("checkpointExists", Files.exists(projectRoot.resolve("outputs/checkpoints/video_model_latest.pt")));
         try {

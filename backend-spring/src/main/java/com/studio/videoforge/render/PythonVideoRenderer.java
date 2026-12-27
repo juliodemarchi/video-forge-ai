@@ -11,8 +11,11 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Executa {@code ml-engine-python/generate_video.py} em um processo separado. */
-public class PythonVideoRenderer implements VideoRenderer {
+/**
+ * Executa {@code ml-engine-python/generate_video.py} em um processo separado.
+ * Atende so o {@code POST /api/videos/generate} e sai com ele na etapa 2.2.
+ */
+public class PythonVideoRenderer {
 
     private static final Logger log = LoggerFactory.getLogger(PythonVideoRenderer.class);
     private static final long TIMEOUT_SECONDS = 120;
@@ -24,12 +27,11 @@ public class PythonVideoRenderer implements VideoRenderer {
         this.projectRoot = projectRoot;
     }
 
-    @Override
     public void render(VideoSpec spec, Path output) throws RenderException, InterruptedException {
         Path script = projectRoot.resolve("ml-engine-python/generate_video.py");
         if (!Files.isRegularFile(script)) {
-            throw new RenderException("SCRIPT_AUSENTE", false,
-                    "Script generate_video.py nao encontrado em " + script, null);
+            log.error("Script nao encontrado em {}", script);
+            throw new RenderException("SCRIPT_AUSENTE", false, "Script generate_video.py nao encontrado.", null);
         }
 
         Path logFile = null;

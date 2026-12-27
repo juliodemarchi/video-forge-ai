@@ -2,7 +2,7 @@ package com.studio.videoforge.job;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.studio.videoforge.render.VideoSpec;
+import com.studio.videoforge.roteiro.Roteiro;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -30,15 +30,15 @@ public class VideoJobRepository {
     /** Devolve {@code false} se o dono ja usou essa chave de idempotencia. */
     public boolean insertIfAbsent(VideoJob job) {
         return jdbc.sql("""
-                INSERT INTO video_job (id, owner_id, idempotency_key, spec, status, tentativas,
+                INSERT INTO video_job (id, owner_id, idempotency_key, roteiro, status, tentativas,
                                        proxima_tentativa_em, erro_codigo, criado_em)
-                VALUES (:id, :owner, :key, CAST(:spec AS jsonb), :status, :tentativas, :proxima, :erro, :criado)
+                VALUES (:id, :owner, :key, CAST(:roteiro AS jsonb), :status, :tentativas, :proxima, :erro, :criado)
                 ON CONFLICT (owner_id, idempotency_key) DO NOTHING
                 """)
                 .param("id", job.id())
                 .param("owner", job.ownerId())
                 .param("key", job.idempotencyKey())
-                .param("spec", toJson(job.spec()))
+                .param("roteiro", toJson(job.roteiro()))
                 .param("status", job.status().name())
                 .param("tentativas", job.tentativas())
                 .param("proxima", utc(job.proximaTentativaEm()))
@@ -97,7 +97,7 @@ public class VideoJobRepository {
                 rs.getObject("id", UUID.class),
                 rs.getObject("owner_id", UUID.class),
                 rs.getString("idempotency_key"),
-                fromJson(rs.getString("spec")),
+                fromJson(rs.getString("roteiro")),
                 JobStatus.valueOf(rs.getString("status")),
                 rs.getInt("tentativas"),
                 rs.getObject("proxima_tentativa_em", OffsetDateTime.class).toInstant(),
@@ -109,19 +109,19 @@ public class VideoJobRepository {
         return instant.atOffset(ZoneOffset.UTC);
     }
 
-    private String toJson(VideoSpec spec) {
+    private String toJson(Roteiro roteiro) {
         try {
-            return json.writeValueAsString(spec);
+            return json.writeValueAsString(roteiro);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Falha ao serializar o job", e);
         }
     }
 
-    private VideoSpec fromJson(String text) {
+    private Roteiro fromJson(String text) {
         try {
-            return json.readValue(text, VideoSpec.class);
+            return json.readValue(text, Roteiro.class);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Spec invalida no banco", e);
+            throw new IllegalStateException("Roteiro invalido no banco", e);
         }
     }
 }

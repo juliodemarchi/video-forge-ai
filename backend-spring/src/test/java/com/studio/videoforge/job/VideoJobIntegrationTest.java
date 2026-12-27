@@ -12,7 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.studio.videoforge.render.RenderException;
 import com.studio.videoforge.render.VideoRenderer;
-import com.studio.videoforge.render.VideoSpec;
+import com.studio.videoforge.roteiro.Cena;
+import com.studio.videoforge.roteiro.Roteiro;
+import com.studio.videoforge.roteiro.Visual;
 import com.studio.videoforge.service.VideoArtifactService;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
@@ -41,7 +43,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -73,19 +74,7 @@ class VideoJobIntegrationTest {
     @Autowired VideoJobService service;
     @Autowired Environment environment;
 
-    // Substitui o worker em segundo plano: os testes executam a fila passo a passo.
-    @TestBean VideoJobWorker backgroundWorker;
-
-    static VideoJobWorker backgroundWorker() {
-        return new VideoJobWorker(null, null, null) {
-            @Override
-            void start() {
-                // nao inicia a thread
-            }
-        };
-    }
-
-    private final VideoSpec spec = VideoSpec.of("gato", null, null, null, null);
+    private final Roteiro roteiro = new Roteiro(1, "Gato", List.of(new Cena("Oi.", null, null, new Visual.Cor("#000000"))));
 
     @BeforeEach
     void clean() {
@@ -96,14 +85,21 @@ class VideoJobIntegrationTest {
         return new VideoJobWorker(repository, renderer, new VideoArtifactService(root));
     }
 
-    private ResultActions submit(String key, String prompt) throws Exception {
+    private static String json(String titulo) {
+        return """
+                {"versao": 1, "titulo": "%s",
+                 "cenas": [{"narracao": "Oi.", "visual": {"tipo": "COR", "valor": "#000000"}}]}
+                """.formatted(titulo);
+    }
+
+    private ResultActions submit(String key, String titulo) throws Exception {
         return mvc.perform(post("/api/videos/jobs").header("Idempotency-Key", key)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"prompt\":\"" + prompt + "\"}"));
+                .contentType(MediaType.APPLICATION_JSON).content(json(titulo)));
     }
 
     @Test
     void submitsRunsAndReportsJob() throws Exception {
-        String location = submit("k1", "gato").andExpect(status().isAccepted())
+        String location = submit("k1", "Gato").andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("PENDENTE"))
                 .andReturn().getResponse().getHeader("Location");
 
@@ -117,23 +113,40 @@ class VideoJobIntegrationTest {
                 .andExpect(jsonPath("$.videoUrl").value("/api/videos/" + id + ".mp4"));
         assertTrue(Files.exists(root.resolve("outputs/videos/" + id + ".mp4")));
 
-        submit("k1", "gato").andExpect(status().isAccepted()).andExpect(header().string("Location", location));
+        submit("k1", "Gato").andExpect(status().isAccepted()).andExpect(header().string("Location", location));
         submit("k1", "cachorro").andExpect(status().isUnprocessableEntity());
     }
 
     @Test
     void rejectsBadRequestsAndUnknownJobs() throws Exception {
         submit("k", "").andExpect(status().isBadRequest());
-        submit("com espaco", "gato").andExpect(status().isBadRequest());
-        mvc.perform(post("/api/videos/jobs").contentType(MediaType.APPLICATION_JSON).content("{\"prompt\":\"gato\"}"))
+        submit("com espaco", "Gato").andExpect(status().isBadRequest());
+        mvc.perform(post("/api/videos/jobs").contentType(MediaType.APPLICATION_JSON).content(json("Gato")))
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/videos/jobs/" + UUID.randomUUID())).andExpect(status().isNotFound());
         mvc.perform(get("/api/videos/jobs/nao-e-uuid")).andExpect(status().isBadRequest());
     }
 
     @Test
+    void rejectsOversizedAndNonJsonBodies() throws Exception {
+        submit("grande", "a".repeat(VideoJobsApiController.MAX_BODY_BYTES)).andExpect(status().isPayloadTooLarge());
+        mvc.perform(post("/api/videos/jobs").header("Idempotency-Key", "k")
+                        .contentType(MediaType.TEXT_PLAIN).content(json("Gato")))
+                .andExpect(status().isUnsupportedMediaType());
+    }
+
+    @Test
+    void storesTheWholeRoteiro() {
+        Roteiro completo = new Roteiro(1, "Enxerto \uD83C\uDF31", List.of(
+                new Cena("Fala com \"aspas\".", "Texto", null, new Visual.Imagem("muda-01")),
+                new Cena(null, null, 2000, new Visual.Cor("#1E3A2F"))));
+        VideoJob job = service.submit("k", completo);
+        assertEquals(completo, service.find(job.id()).orElseThrow().roteiro());
+    }
+
+    @Test
     void doesNotExposeJobsOfAnotherOwner() throws Exception {
-        VideoJob other = VideoJob.novo(UUID.randomUUID(), "k", spec, Instant.now());
+        VideoJob other = VideoJob.novo(UUID.randomUUID(), "k", roteiro, Instant.now());
         repository.insertIfAbsent(other);
         mvc.perform(get("/api/videos/jobs/" + other.id())).andExpect(status().isNotFound());
     }
@@ -142,7 +155,7 @@ class VideoJobIntegrationTest {
     void concurrentSubmitsWithSameKeyCreateOneJob() throws Exception {
         List<Callable<UUID>> calls = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
-            calls.add(() -> service.submit("mesma", spec).id());
+            calls.add(() -> service.submit("mesma", roteiro).id());
         }
         Set<UUID> ids = new HashSet<>();
         try (var pool = Executors.newFixedThreadPool(8)) {
@@ -157,15 +170,15 @@ class VideoJobIntegrationTest {
     @Test
     void fullQueueRejectsNewJobsButAcceptsRepeatedOnes() throws Exception {
         for (int i = 0; i < VideoJobService.MAX_ACTIVE_JOBS; i++) {
-            service.submit("k" + i, spec);
+            service.submit("k" + i, roteiro);
         }
-        submit("extra", "gato").andExpect(status().isTooManyRequests());
-        submit("k0", "gato").andExpect(status().isAccepted());
+        submit("extra", "Gato").andExpect(status().isTooManyRequests());
+        submit("k0", "Gato").andExpect(status().isAccepted());
     }
 
     @Test
     void transientFailureWaitsAndPermanentFailureStops() throws Exception {
-        VideoJob retry = service.submit("transitoria", spec);
+        VideoJob retry = service.submit("transitoria", roteiro);
         VideoJobWorker failing = worker((s, out) -> {
             write(out);
             throw new RenderException("TEMPO_ESGOTADO", true, "timeout", null);
@@ -176,7 +189,7 @@ class VideoJobIntegrationTest {
         assertFalse(Files.exists(root.resolve("outputs/jobs/" + retry.id() + "-1.mp4")));
         assertFalse(Files.exists(root.resolve("outputs/videos/" + retry.filename())));
 
-        VideoJob fatal = service.submit("permanente", spec);
+        VideoJob fatal = service.submit("permanente", roteiro);
         worker((s, out) -> {
             throw new RenderException("FALHA_NO_GERADOR", false, "erro", null);
         }).runNext();
@@ -187,7 +200,7 @@ class VideoJobIntegrationTest {
 
     @Test
     void eachAttemptWritesToItsOwnFileAndLogsTheJobId() throws Exception {
-        VideoJob job = service.submit("k", spec);
+        VideoJob job = service.submit("k", roteiro);
         List<String> outputs = new ArrayList<>();
         List<String> loggedIds = new ArrayList<>();
         VideoJobWorker worker = worker((s, out) -> {
@@ -222,7 +235,7 @@ class VideoJobIntegrationTest {
 
     @Test
     void interruptedJobReturnsToQueue() {
-        VideoJob job = service.submit("k", spec);
+        VideoJob job = service.submit("k", roteiro);
         repository.update(job.iniciar(), JobStatus.PENDENTE);
 
         worker((s, out) -> { }).requeueInterrupted();

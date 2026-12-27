@@ -1,6 +1,6 @@
 package com.studio.videoforge.job;
 
-import com.studio.videoforge.render.VideoSpec;
+import com.studio.videoforge.roteiro.Roteiro;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -10,7 +10,7 @@ public record VideoJob(
         UUID id,
         UUID ownerId,
         String idempotencyKey,
-        VideoSpec spec,
+        Roteiro roteiro,
         JobStatus status,
         int tentativas,
         Instant proximaTentativaEm,
@@ -20,8 +20,8 @@ public record VideoJob(
     static final int MAX_TENTATIVAS = 3;
     private static final Duration ESPERA_INICIAL = Duration.ofSeconds(10);
 
-    public static VideoJob novo(UUID ownerId, String idempotencyKey, VideoSpec spec, Instant agora) {
-        return new VideoJob(UUID.randomUUID(), ownerId, idempotencyKey, spec,
+    public static VideoJob novo(UUID ownerId, String idempotencyKey, Roteiro roteiro, Instant agora) {
+        return new VideoJob(UUID.randomUUID(), ownerId, idempotencyKey, roteiro,
                 JobStatus.PENDENTE, 0, agora, null, agora);
     }
 
@@ -56,6 +56,6 @@ public record VideoJob(
     }
 
     private VideoJob com(JobStatus novoStatus, int novasTentativas, Instant proxima, String erro) {
-        return new VideoJob(id, ownerId, idempotencyKey, spec, novoStatus, novasTentativas, proxima, erro, criadoEm);
+        return new VideoJob(id, ownerId, idempotencyKey, roteiro, novoStatus, novasTentativas, proxima, erro, criadoEm);
     }
 }
