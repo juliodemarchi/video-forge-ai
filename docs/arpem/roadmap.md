@@ -5,14 +5,14 @@
 ### Fase 1 — Base, Segurança Local e Testes (Concluída)
 - [x] Estrutura Spring Boot 3.4.0 / Java 21 + `ml-engine-python`.
 - [x] Validação canônica de caminhos contra *path traversal* em `VideoArtifactService`.
-- [x] Validação local de renderização FFmpeg (`libx264`, `yuv420p`, `-t` ao áudio, `+faststart`).
+- [x] Validação local de renderização FFmpeg (`libx264`, `yuv420p`, `+faststart`).
 - [x] Merge `42015f2` na `main` com expansão da suíte de testes.
 
 ### Fase 2 — Concorrência, Idempotência e Resiliência (Próxima)
-- [ ] Extrair interface `VideoSequenceAllocator` com fallback local e suporte a lock em arquivo / JDBC.
-- [ ] Adicionar `Idempotency-Key` no `POST /api/videos/generate`.
-- [ ] Estruturar máquina de estados do job (`PENDENTE` → `GERANDO_MIDIA` → `SINCRONIZANDO` → `RENDERIZANDO` → `CONCLUIDO` / `FALHOU`).
-- [ ] Separar erros transitórios (*retry* com *backoff*) de permanentes (DLQ).
+- [x] Extrair interface `VideoSequenceAllocator` com fallback local e lock em arquivo.
+- [x] `Idempotency-Key` em `POST /api/videos/jobs` (o `POST /api/videos/generate` síncrono segue sem ela).
+- [x] Estruturar máquina de estados do job (`PENDENTE` → `EXECUTANDO` → `CONCLUIDO` / `FALHOU`), persistida em Postgres.
+- [x] Separar erros transitórios (*retry* com *backoff*) de permanentes (`FALHOU` + `erro_codigo` no lugar de DLQ).
 
 ### Fase 3 — Pipeline de Short e Link Compartilhável
 - [ ] Evoluir o contrato de entrada de prompt simples para JSON multi-cena (roteiro, *overlays* e durações).
@@ -21,7 +21,7 @@
 - [ ] Publicar demo com HTTPS, *rate limit* e armazenamento desacoplado.
 
 ### Fase 4 — Acabamento de Portfólio (Ótica Pleno)
-- [ ] GitHub Actions (testes Java + lint Python).
+- [x] GitHub Actions (testes Java + lint Python).
 - [ ] `docker-compose.yml` e `.env.example`.
 - [ ] ADRs atualizadas cobrindo *trade-offs* de custo, fila, armazenamento e renderização.
 

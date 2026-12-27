@@ -55,6 +55,20 @@ class VideoArtifactServiceTest {
     }
 
     @Test
+    void ignoresSymlinksInsideTheVideosDirectory() throws IOException {
+        Path videosDir = Files.createDirectories(tempRoot.resolve("outputs/videos"));
+        Path secret = Files.writeString(tempRoot.resolve("segredo.txt"), "segredo");
+        Files.createSymbolicLink(videosDir.resolve("link.mp4"), secret);
+        VideoArtifactService service = new VideoArtifactService(tempRoot);
+
+        assertNull(service.loadVideoResource("link.mp4"));
+        assertTrue(service.listVideos().isEmpty());
+        assertThrows(IllegalArgumentException.class, () ->
+                service.generateVideo(new GenerateVideoRequest("gato", null, null, null, null, "link.mp4")));
+        assertEquals("segredo", Files.readString(secret));
+    }
+
+    @Test
     void generateVideoRejectsInvalidPayloads() {
         VideoArtifactService service = new VideoArtifactService(tempRoot);
 

@@ -11,15 +11,15 @@ O **video-forge-ai** (VideoForge) é um estúdio de criação e edição de víd
 
 ## Stack e Componentes Principais
 - **Backend e API (`backend-spring`):** Java 21, Spring Boot 3.4.0 (`com.studio.videoforge`), porta `8080`.
-  - Controllers: `VideoArtifactController`, `VideoJobController`.
-  - Services: `VideoArtifactService`, `PythonRunnerService`.
-  - DTOs: `GenerateRequest`, `GenerateVideoRequest`, `JobResponse`, `TrainRequest`, `VideoInfo`.
+  - Controllers: `VideoArtifactController`, `VideoJobsApiController`.
+  - Services: `VideoArtifactService`, `VideoJobService`; `VideoJobWorker` executa a fila e `PythonVideoRenderer` chama o Python.
+  - DTOs: `GenerateVideoRequest`, `VideoInfo`.
 - **Motor ML (`ml-engine-python`):** `generate_video.py`, `train_video_model.py`, protótipo `TinyTextToLatentNet`, manifestos `dataset.jsonl` e checkpoints `.pt`.
-- **Mídia e Renderização:** FFmpeg (`libx264`, `yuv420p`, `-t` travado à duração do áudio medida via `ffprobe` e `-movflags +faststart`).
-- **Testes:** suíte JUnit 5 e `@WebMvcTest` (`VideoArtifactServiceTest`, `VideoArtifactControllerTest`, `VideoArtifactApiTest`, `VideoJobControllerTest`, `PythonRunnerServiceTest`).
+- **Mídia e Renderização:** FFmpeg (`libx264`, `yuv420p` e `-movflags +faststart`). O vídeo ainda é mudo: áudio e legendas são a etapa 2.3.
+- **Testes:** suíte JUnit 5 com MockMvc e, nos jobs, `@SpringBootTest` com Postgres embutido. Roda no GitHub Actions.
 
 ## Segurança e Invariantes Já Estabelecidas
-- **Defesa contra *path traversal*:** normalização canônica (`Path.normalize()`), verificação de contenção (`startsWith(baseDir)`), proteção contra *symlinks* e rejeição de caracteres inválidos/separadores fora do contrato.
+- **Defesa contra *path traversal*:** normalização canônica (`Path.normalize()`), verificação de contenção (`startsWith(baseDir)`), recusa de *symlinks* (`NOFOLLOW_LINKS`) e rejeição de caracteres inválidos/separadores fora do contrato.
 - **Respostas de erro padronizadas:** contratos REST via `ResponseEntity` sem exposição de *stack traces* internos.
 
 ## Histórico de Atualizações

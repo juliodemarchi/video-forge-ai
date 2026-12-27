@@ -1,0 +1,7 @@
+spring:
+  autoconfigure:
+    exclude: ""
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/videoforge}
+    username: ${DB_USER:videoforge}
+    password: ${DB_PASSWORD:videoforge}
