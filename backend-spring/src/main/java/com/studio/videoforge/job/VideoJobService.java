@@ -1,6 +1,8 @@
 package com.studio.videoforge.job;
 
+import com.studio.videoforge.render.AssetCatalog;
 import com.studio.videoforge.roteiro.Roteiro;
+import com.studio.videoforge.roteiro.Visual;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,9 +20,11 @@ public class VideoJobService {
     static final int MAX_ACTIVE_JOBS = 20;
 
     private final VideoJobRepository repository;
+    private final AssetCatalog assets;
 
-    public VideoJobService(VideoJobRepository repository) {
+    public VideoJobService(VideoJobRepository repository, AssetCatalog assets) {
         this.repository = repository;
+        this.assets = assets;
     }
 
     public VideoJob submit(String idempotencyKey, Roteiro roteiro) {
@@ -31,6 +35,8 @@ public class VideoJobService {
         if (existing.isPresent()) {
             return sameRequest(existing.get(), roteiro);
         }
+        // Depois da checagem acima: repetir um pedido funciona mesmo se a imagem ja foi apagada.
+        exigirImagens(roteiro);
         if (repository.countActive() >= MAX_ACTIVE_JOBS) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Fila cheia. Tente mais tarde.");
         }
@@ -44,6 +50,15 @@ public class VideoJobService {
 
     public Optional<VideoJob> find(UUID id) {
         return repository.findByIdAndOwner(id, LOCAL_OWNER);
+    }
+
+    private void exigirImagens(Roteiro roteiro) {
+        for (int i = 0; i < roteiro.cenas().size(); i++) {
+            if (roteiro.cenas().get(i).visual() instanceof Visual.Imagem imagem && assets.find(imagem).isEmpty()) {
+                throw new IllegalArgumentException(
+                        "cenas[" + i + "].visual: imagem '" + imagem.assetId() + "' nao encontrada.");
+            }
+        }
     }
 
     private static VideoJob sameRequest(VideoJob existing, Roteiro roteiro) {

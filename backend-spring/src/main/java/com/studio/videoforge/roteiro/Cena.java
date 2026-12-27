@@ -8,6 +8,7 @@ public record Cena(String narracao, String overlay, Integer duracaoMs, Visual vi
 
     // Ritmo aproximado de fala, usado so para barrar cedo roteiros longos demais.
     private static final int CARACTERES_POR_SEGUNDO = 15;
+    private static final int MIN_NARRADA_MS = 1000;
 
     public Cena {
         narracao = Texto.opcional("narracao", narracao, MAX_NARRACAO);
@@ -23,7 +24,11 @@ public record Cena(String narracao, String overlay, Integer duracaoMs, Visual vi
         }
     }
 
-    int duracaoEstimadaMs() {
-        return narracao != null ? narracao.length() * 1000 / CARACTERES_POR_SEGUNDO : duracaoMs;
+    /** Exata em cena sem narracao; aproximada nas demais. */
+    public int duracaoEstimadaMs() {
+        if (narracao == null) {
+            return duracaoMs;
+        }
+        return Math.max(MIN_NARRADA_MS, narracao.length() * 1000 / CARACTERES_POR_SEGUNDO);
     }
 }

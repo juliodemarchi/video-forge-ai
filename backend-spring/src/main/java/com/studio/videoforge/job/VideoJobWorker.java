@@ -16,15 +16,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
 
 /**
  * Processa um job por vez. Supoe uma unica instancia da aplicacao por banco: qualquer job
  * EXECUTANDO encontrado entre duas execucoes e tratado como interrompido.
- *
- * <p>Ainda nao e um bean: entra em funcionamento na etapa 2.2, junto com o renderer de roteiros.
- * Ate la os jobs ficam PENDENTE, em vez de falhar por falta de renderer.
  */
+@Component
+@Profile("jobs")
 public class VideoJobWorker {
 
     private static final Logger log = LoggerFactory.getLogger(VideoJobWorker.class);

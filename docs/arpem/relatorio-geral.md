@@ -13,8 +13,9 @@ O **video-forge-ai** (VideoForge) é um estúdio de criação e edição de víd
 - **Backend e API (`backend-spring`):** Java 21, Spring Boot 3.4.0 (`com.studio.videoforge`), porta `8080`.
   - Controllers: `VideoArtifactController`, `VideoJobsApiController`.
   - Services: `VideoArtifactService`, `VideoJobService`; `VideoJobWorker` executa a fila e `PythonVideoRenderer` chama o Python.
-  - DTOs: `GenerateVideoRequest`, `VideoInfo`.
-- **Motor ML (`ml-engine-python`):** `generate_video.py`, `train_video_model.py`, protótipo `TinyTextToLatentNet`, manifestos `dataset.jsonl` e checkpoints `.pt`.
+  - Contrato: `Roteiro`, `Cena` e `Visual` (pacote `roteiro`); DTO `VideoInfo`.
+- **Render (`ml-engine-python`):** `render_job.py`, com Pillow e FFmpeg.
+- **Motor ML (`ml-engine-python`), fora da API:** `generate_video.py`, `train_video_model.py`, protótipo `TinyTextToLatentNet`, manifestos `dataset.jsonl` e checkpoints `.pt`.
 - **Mídia e Renderização:** FFmpeg (`libx264`, `yuv420p` e `-movflags +faststart`). O vídeo ainda é mudo: áudio e legendas são a etapa 2.3.
 - **Testes:** suíte JUnit 5 com MockMvc e, nos jobs, `@SpringBootTest` com Postgres embutido. Roda no GitHub Actions.
 

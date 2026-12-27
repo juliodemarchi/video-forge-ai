@@ -10,13 +10,13 @@
 
 ### Fase 2 — Concorrência, Idempotência e Resiliência (Próxima)
 - [x] Extrair interface `VideoSequenceAllocator` com fallback local e lock em arquivo.
-- [x] `Idempotency-Key` em `POST /api/videos/jobs` (o `POST /api/videos/generate` síncrono segue sem ela).
+- [x] `Idempotency-Key` em `POST /api/videos/jobs`.
 - [x] Estruturar máquina de estados do job (`PENDENTE` → `EXECUTANDO` → `CONCLUIDO` / `FALHOU`), persistida em Postgres.
 - [x] Separar erros transitórios (*retry* com *backoff*) de permanentes (`FALHOU` + `erro_codigo` no lugar de DLQ).
 
 ### Fase 3 — Pipeline de Short e Link Compartilhável
 - [x] Contrato JSON multi-cena (roteiro, *overlays* e durações), na ADR 0002.
-- [ ] Render multi-cena vertical a partir do roteiro.
+- [x] Render multi-cena vertical a partir do roteiro, na ADR 0003.
 - [ ] Integrar TTS com *timestamps* e geração de legendas (`.srt`/`.ass`) na composição FFmpeg.
 - [ ] Implementar autenticação e `ownerId` em jobs/vídeos (anti-IDOR).
 - [ ] Publicar demo com HTTPS, *rate limit* e armazenamento desacoplado.

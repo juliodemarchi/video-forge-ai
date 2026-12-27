@@ -1,6 +1,5 @@
 package com.studio.videoforge.service;
 
-import com.studio.videoforge.dto.GenerateVideoRequest;
 import com.studio.videoforge.dto.VideoInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VideoArtifactServiceTest {
@@ -64,60 +62,6 @@ class VideoArtifactServiceTest {
 
         assertNull(service.loadVideoResource("link.mp4"));
         assertTrue(service.listVideos().isEmpty());
-        assertThrows(IllegalArgumentException.class, () ->
-                service.generateVideo(new GenerateVideoRequest("gato", null, null, null, null, "link.mp4")));
-        assertEquals("segredo", Files.readString(secret));
-    }
-
-    @Test
-    void generateVideoRejectsInvalidPayloads() {
-        VideoArtifactService service = new VideoArtifactService(tempRoot);
-
-        assertThrows(IllegalArgumentException.class, () -> service.generateVideo(null));
-        assertThrows(IllegalArgumentException.class, () ->
-                service.generateVideo(new GenerateVideoRequest("   ", null, null, null, null, null)));
-        assertThrows(IllegalArgumentException.class, () ->
-                service.generateVideo(new GenerateVideoRequest("a".repeat(501), null, null, null, null, null)));
-        assertThrows(IllegalArgumentException.class, () ->
-                service.generateVideo(new GenerateVideoRequest("gato", 2, null, null, null, null)));
-        assertThrows(IllegalArgumentException.class, () ->
-                service.generateVideo(new GenerateVideoRequest("gato", null, 1, null, null, null)));
-        assertThrows(IllegalArgumentException.class, () ->
-                service.generateVideo(new GenerateVideoRequest("gato", null, null, 161, 360, null)));
-        assertThrows(IllegalArgumentException.class, () ->
-                service.generateVideo(new GenerateVideoRequest("gato", null, null, null, null, "/")));
-    }
-
-    @Test
-    void generateVideoRunsFakePythonScriptAndCreatesOutputFile() throws Exception {
-        Path script = tempRoot.resolve("ml-engine-python/generate_video.py");
-        Files.createDirectories(script.getParent());
-        Files.writeString(script, """
-                import sys
-                from pathlib import Path
-
-                out = None
-                args = sys.argv[1:]
-                for i, arg in enumerate(args):
-                    if arg.startswith("--output="):
-                        out = arg.split("=", 1)[1]
-                    elif arg == "--output" and i + 1 < len(args):
-                        out = args[i + 1]
-                if not out:
-                    sys.exit(2)
-                p = Path(out)
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(b"fake-mp4-bytes")
-                """);
-
-        VideoArtifactService service = new VideoArtifactService(tempRoot);
-        VideoInfo created = service.generateVideo(
-                new GenerateVideoRequest("-gato na chuva", 16, 12, 320, 240, "teste_fake.mp4")
-        );
-
-        assertEquals("teste_fake.mp4", created.filename());
-        assertTrue(created.sizeBytes() > 0);
-        assertTrue(Files.isRegularFile(tempRoot.resolve("outputs/videos/teste_fake.mp4")));
     }
 
     @Test

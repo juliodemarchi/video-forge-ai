@@ -29,4 +29,4 @@
 - Invariantes do job: `VideoJob` e `VideoJobTest`.
 - Fila, idempotência e isolamento por dono: `VideoJobIntegrationTest`.
 - Caminhos e links simbólicos: `VideoArtifactServiceTest`.
-- Limitações: vídeos não são apagados automaticamente, e `POST /api/videos/generate` ainda roda fora da fila.
+- Limitações: vídeos não são apagados automaticamente.

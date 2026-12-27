@@ -6,7 +6,9 @@ Sistema híbrido de **Text-to-Video** combinando **Java 21 + Spring Boot 3.4** (
 
 Sem o profile, a API sobe sem banco. Com ele, os vídeos entram em uma fila salva no Postgres.
 
-> **Em construção:** os roteiros já são validados e salvos, mas ficam em `PENDENTE` até o render multi-cena da etapa 2.2.
+Pré-requisitos: Java 21, FFmpeg, a fonte Noto Sans ou DejaVu Sans e, na `.venv` da raiz, `pip install -r ml-engine-python/requirements-render.txt`.
+
+Coloque as imagens em `data/assets/`. O arquivo `muda-01.jpg` é usado no roteiro como `"assetId": "muda-01"`. O vídeo ainda não tem áudio.
 
 ```bash
 docker compose up -d
@@ -23,7 +25,7 @@ curl -i -X POST localhost:8080/api/videos/jobs \
 curl localhost:8080/api/videos/jobs/<id>
 ```
 
-- Formato do roteiro: [ADR 0002](docs/adr/0002-roteiro-multicena.md).
+- Formato do roteiro: [ADR 0002](docs/adr/0002-roteiro-multicena.md). Render: [ADR 0003](docs/adr/0003-render-multicena.md).
 - Estados: `PENDENTE` → `EXECUTANDO` → `CONCLUIDO` ou `FALHOU`. Falhas transitórias têm até 3 tentativas.
 - Repetir a mesma `Idempotency-Key` devolve o mesmo job; com outro conteúdo, a resposta é 422.
 - Rode apenas uma instância da aplicação por banco.

@@ -72,4 +72,4 @@
 - Contrato: pacote `roteiro` e `RoteiroParserTest`.
 - API e persistência: `VideoJobIntegrationTest`.
 - Migração `V2__roteiro.sql`: jobs no formato antigo ficam arquivados em `video_job_prompt`.
-- Limitações: o worker fica desligado até a etapa 2.2, a existência do asset ainda não é verificada, e os 60 s são uma estimativa até haver áudio.
+- Limitação: os 60 s são uma estimativa até haver áudio. O render está na ADR 0003.

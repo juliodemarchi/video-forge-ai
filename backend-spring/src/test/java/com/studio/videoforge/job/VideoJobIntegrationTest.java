@@ -3,6 +3,7 @@ package com.studio.videoforge.job;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.studio.videoforge.render.AssetCatalog;
 import com.studio.videoforge.render.RenderException;
 import com.studio.videoforge.render.VideoRenderer;
 import com.studio.videoforge.roteiro.Cena;
@@ -43,6 +45,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -66,6 +69,9 @@ class VideoJobIntegrationTest {
     }
 
     @TempDir
+    static Path assetsDir;
+
+    @TempDir
     Path root;
 
     @Autowired MockMvc mvc;
@@ -73,6 +79,24 @@ class VideoJobIntegrationTest {
     @Autowired VideoJobRepository repository;
     @Autowired VideoJobService service;
     @Autowired Environment environment;
+
+    // Substitui o worker em segundo plano: os testes executam a fila passo a passo.
+    @TestBean VideoJobWorker backgroundWorker;
+
+    static VideoJobWorker backgroundWorker() {
+        return new VideoJobWorker(null, null, null) {
+            @Override
+            void start() {
+                // nao inicia a thread
+            }
+        };
+    }
+
+    @TestBean AssetCatalog assets;
+
+    static AssetCatalog assets() {
+        return new AssetCatalog(assetsDir);
+    }
 
     private final Roteiro roteiro = new Roteiro(1, "Gato", List.of(new Cena("Oi.", null, null, new Visual.Cor("#000000"))));
 
@@ -136,12 +160,18 @@ class VideoJobIntegrationTest {
     }
 
     @Test
-    void storesTheWholeRoteiro() {
+    void storesTheWholeRoteiro() throws Exception {
+        Path imagem = Files.writeString(assetsDir.resolve("muda-01.jpg"), "jpg");
         Roteiro completo = new Roteiro(1, "Enxerto \uD83C\uDF31", List.of(
                 new Cena("Fala com \"aspas\".", "Texto", null, new Visual.Imagem("muda-01")),
                 new Cena(null, null, 2000, new Visual.Cor("#1E3A2F"))));
         VideoJob job = service.submit("k", completo);
         assertEquals(completo, service.find(job.id()).orElseThrow().roteiro());
+
+        Files.delete(imagem);
+        assertEquals(job.id(), service.submit("k", completo).id());
+        String erro = assertThrows(IllegalArgumentException.class, () -> service.submit("k2", completo)).getMessage();
+        assertEquals("cenas[0].visual: imagem 'muda-01' nao encontrada.", erro);
     }
 
     @Test

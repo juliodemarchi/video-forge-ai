@@ -1,16 +1,15 @@
 package com.studio.videoforge.controller;
 
-import com.studio.videoforge.dto.GenerateVideoRequest;
 import com.studio.videoforge.dto.VideoInfo;
 import com.studio.videoforge.service.VideoArtifactService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -78,44 +77,20 @@ class VideoArtifactControllerTest {
     }
 
     @Test
-    void generateVideoReturns201OnSuccessAnd400OnInvalidInput() throws Exception {
-        stubService.generatedResult = new VideoInfo("novo.mp4", 5000L, Instant.parse("2026-11-29T00:00:00Z"));
-
-        mockMvc.perform(post("/api/videos/generate")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"prompt\":\"cidade a noite\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.filename").value("novo.mp4"));
-
-        stubService.exceptionToThrow = new IllegalArgumentException("O campo 'prompt' e obrigatorio.");
-
-        mockMvc.perform(post("/api/videos/generate")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("O campo 'prompt' e obrigatorio."));
-    }
-
-    @Test
-    void generateVideoReturns500WithErrorJsonOnFailure() throws Exception {
-        stubService.exceptionToThrow = new IllegalStateException(
-                "Falha na geracao do video (exit=1). Veja os logs do servidor."
-        );
-
-        mockMvc.perform(post("/api/videos/generate")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"prompt\":\"teste falha\"}"))
+    void readFailureHidesDiskPathsAndSyncGenerationIsGone() throws Exception {
+        stubService.listFailure = new IOException("/home/alguem/outputs/videos");
+        mockMvc.perform(get("/api/videos"))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.error")
-                        .value("Falha na geracao do video (exit=1). Veja os logs do servidor."));
+                .andExpect(jsonPath("$.error").value("Falha ao ler os videos."));
+
+        mockMvc.perform(post("/api/videos/generate")).andExpect(status().isMethodNotAllowed());
     }
 
     private static final class StubVideoArtifactService extends VideoArtifactService {
         Map<String, Object> healthResult = Map.of();
         List<VideoInfo> videosResult = List.of();
         Resource resourceResult;
-        VideoInfo generatedResult;
-        RuntimeException exceptionToThrow;
+        IOException listFailure;
 
         StubVideoArtifactService(Path projectRoot) {
             super(projectRoot);
@@ -127,21 +102,16 @@ class VideoArtifactControllerTest {
         }
 
         @Override
-        public List<VideoInfo> listVideos() {
+        public List<VideoInfo> listVideos() throws IOException {
+            if (listFailure != null) {
+                throw listFailure;
+            }
             return videosResult;
         }
 
         @Override
         public Resource loadVideoResource(String filename) {
             return resourceResult;
-        }
-
-        @Override
-        public VideoInfo generateVideo(GenerateVideoRequest request) {
-            if (exceptionToThrow != null) {
-                throw exceptionToThrow;
-            }
-            return generatedResult;
         }
     }
 }

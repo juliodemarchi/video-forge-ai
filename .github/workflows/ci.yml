@@ -24,7 +24,7 @@ jobs:
       - run: mvn -B test
         working-directory: backend-spring
 
-  python-lint:
+  python:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -32,6 +32,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install ruff==0.17.8
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
+      - run: pip install ruff==0.17.8 -r ml-engine-python/requirements-render.txt
       # Só erros reais (sintaxe, nomes indefinidos, imports sem uso), sem regras de estilo.
       - run: ruff check --select E9,F ml-engine-python
+      # Gera e inspeciona um MP4 de verdade.
+      - run: python -m unittest test_render_job
+        working-directory: ml-engine-python

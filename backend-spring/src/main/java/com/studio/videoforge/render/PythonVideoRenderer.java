@@ -1,50 +1,91 @@
 package com.studio.videoforge.render;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.studio.videoforge.roteiro.Cena;
+import com.studio.videoforge.roteiro.Roteiro;
+import com.studio.videoforge.roteiro.Visual;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Executa {@code ml-engine-python/generate_video.py} em um processo separado.
- * Atende so o {@code POST /api/videos/generate} e sai com ele na etapa 2.2.
- */
-public class PythonVideoRenderer {
+/** Executa {@code ml-engine-python/render_job.py} em um processo separado. */
+public class PythonVideoRenderer implements VideoRenderer {
 
     private static final Logger log = LoggerFactory.getLogger(PythonVideoRenderer.class);
-    private static final long TIMEOUT_SECONDS = 120;
+    private static final long TIMEOUT_SECONDS = 300;
     private static final int LOG_TAIL_CHARS = 2000;
+    private static final int EXIT_INVALID_IMAGE = 3;
+    // 128 + SIGKILL: em geral, o Linux encerrou o processo por falta de memoria.
+    private static final int EXIT_KILLED = 137;
 
-    private final Path projectRoot;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
-    public PythonVideoRenderer(Path projectRoot) {
-        this.projectRoot = projectRoot;
+    /** Formato lido pelo script. {@code imagem} e {@code cor} sao mutuamente exclusivos. */
+    record Plano(List<CenaDoPlano> cenas) {
     }
 
-    public void render(VideoSpec spec, Path output) throws RenderException, InterruptedException {
-        Path script = projectRoot.resolve("ml-engine-python/generate_video.py");
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record CenaDoPlano(int duracaoMs, String overlay, String imagem, String cor) {
+    }
+
+    private final Path projectRoot;
+    private final AssetCatalog assets;
+
+    public PythonVideoRenderer(Path projectRoot, AssetCatalog assets) {
+        this.projectRoot = projectRoot;
+        this.assets = assets;
+    }
+
+    @Override
+    public void render(Roteiro roteiro, Path output) throws RenderException, InterruptedException {
+        Path script = projectRoot.resolve("ml-engine-python/render_job.py");
         if (!Files.isRegularFile(script)) {
             log.error("Script nao encontrado em {}", script);
-            throw new RenderException("SCRIPT_AUSENTE", false, "Script generate_video.py nao encontrado.", null);
+            throw new RenderException("SCRIPT_AUSENTE", false, "Script render_job.py nao encontrado.", null);
         }
+        Plano plano = planejar(roteiro);
 
+        Path planFile = null;
         Path logFile = null;
         try {
-            // A saida do processo vai para um arquivo: evita que o pipe encha e bloqueie o script,
-            // e garante que o timeout funcione mesmo se o processo travar.
-            logFile = Files.createTempFile("videoforge-generate-", ".log");
-            run(command(script, spec, output), output, logFile);
+            // O roteiro vai em arquivo: nenhum texto do usuario entra na linha de comando.
+            planFile = Files.createTempFile("videoforge-plano-", ".json");
+            JSON.writeValue(planFile.toFile(), plano);
+            // A saida do processo tambem: evita que o pipe encha e bloqueie o script.
+            logFile = Files.createTempFile("videoforge-render-", ".log");
+            run(List.of(python(), script.toString(), "--plan", planFile.toString(), "--output", output.toString()),
+                    output, logFile);
         } catch (IOException e) {
-            throw new RenderException("PROCESSO_NAO_INICIOU", false, "Falha ao executar o gerador de video.", e);
+            throw new RenderException("PROCESSO_NAO_INICIOU", false, "Falha ao executar o renderizador.", e);
         } finally {
+            deleteQuietly(planFile);
             deleteQuietly(logFile);
         }
+    }
+
+    private Plano planejar(Roteiro roteiro) throws RenderException {
+        List<CenaDoPlano> cenas = new ArrayList<>();
+        for (Cena cena : roteiro.cenas()) {
+            String imagem = null;
+            String cor = null;
+            switch (cena.visual()) {
+                case Visual.Cor c -> cor = c.valor();
+                case Visual.Imagem i -> imagem = assets.find(i)
+                        .orElseThrow(() -> new RenderException("IMAGEM_AUSENTE", false,
+                                "Imagem '" + i.assetId() + "' nao encontrada.", null))
+                        .toString();
+            }
+            // Provisorio: na etapa 2.3 a duracao das cenas narradas vira do audio.
+            cenas.add(new CenaDoPlano(cena.duracaoEstimadaMs(), cena.overlay(), imagem, cor));
+        }
+        return new Plano(cenas);
     }
 
     private void run(List<String> command, Path output, Path logFile)
@@ -69,35 +110,24 @@ public class PythonVideoRenderer {
         int exitCode = process.exitValue();
         if (exitCode != 0) {
             String tail = readTail(logFile);
-            log.error("generate_video.py falhou (exit={}): {}", exitCode, tail);
-            boolean outOfMemory = tail.toLowerCase(Locale.ROOT).contains("out of memory");
+            log.error("render_job.py falhou (exit={}): {}", exitCode, tail);
+            if (exitCode == EXIT_INVALID_IMAGE) {
+                throw new RenderException("IMAGEM_INVALIDA", false, "Imagem ilegivel ou grande demais.", null);
+            }
+            boolean outOfMemory = exitCode == EXIT_KILLED || tail.contains("MemoryError");
             throw new RenderException(outOfMemory ? "MEMORIA_INSUFICIENTE" : "FALHA_NO_GERADOR", outOfMemory,
-                    "Falha na geracao do video (exit=" + exitCode + "). Veja os logs do servidor.", null);
+                    "Falha na geracao do video (exit=" + exitCode + ").", null);
         }
         if (!Files.isRegularFile(output)) {
-            log.error("generate_video.py terminou sem erro mas sem criar o arquivo: {}", readTail(logFile));
+            log.error("render_job.py terminou sem erro mas sem criar o arquivo: {}", readTail(logFile));
             throw new RenderException("SAIDA_AUSENTE", false,
                     "O script terminou sem criar o arquivo de saida.", null);
         }
     }
 
-    private List<String> command(Path script, VideoSpec spec, Path output) {
+    private String python() {
         Path venvPython = projectRoot.resolve(".venv/bin/python");
-        List<String> command = new ArrayList<>(List.of(
-                Files.isExecutable(venvPython) ? venvPython.toString() : "python3",
-                script.toString(),
-                // Forma "--prompt=valor": um prompt iniciado por "-" nao e confundido com opcao pelo argparse.
-                "--prompt=" + spec.prompt(),
-                "--frames", String.valueOf(spec.frames()),
-                "--fps", String.valueOf(spec.fps()),
-                "--width", String.valueOf(spec.width()),
-                "--height", String.valueOf(spec.height()),
-                "--output", output.toString()));
-        Path checkpoint = projectRoot.resolve("outputs/checkpoints/video_model_latest.pt");
-        if (Files.isRegularFile(checkpoint)) {
-            command.addAll(List.of("--checkpoint", checkpoint.toString()));
-        }
-        return command;
+        return Files.isExecutable(venvPython) ? venvPython.toString() : "python3";
     }
 
     private static void killProcessTree(Process process) {
