@@ -2,6 +2,7 @@ package com.studio.videoforge.job;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -30,9 +31,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
@@ -68,6 +71,7 @@ class VideoJobIntegrationTest {
     @Autowired JdbcClient jdbc;
     @Autowired VideoJobRepository repository;
     @Autowired VideoJobService service;
+    @Autowired Environment environment;
 
     // Substitui o worker em segundo plano: os testes executam a fila passo a passo.
     @TestBean VideoJobWorker backgroundWorker;
@@ -169,7 +173,7 @@ class VideoJobIntegrationTest {
         assertTrue(failing.runNext());
         assertFalse(failing.runNext());
         assertEquals(JobStatus.PENDENTE, service.find(retry.id()).orElseThrow().status());
-        assertFalse(Files.exists(root.resolve("outputs/jobs/" + retry.filename())));
+        assertFalse(Files.exists(root.resolve("outputs/jobs/" + retry.id() + "-1.mp4")));
         assertFalse(Files.exists(root.resolve("outputs/videos/" + retry.filename())));
 
         VideoJob fatal = service.submit("permanente", spec);
@@ -179,6 +183,41 @@ class VideoJobIntegrationTest {
         VideoJob result = service.find(fatal.id()).orElseThrow();
         assertEquals(JobStatus.FALHOU, result.status());
         assertEquals("FALHA_NO_GERADOR", result.erroCodigo());
+    }
+
+    @Test
+    void eachAttemptWritesToItsOwnFileAndLogsTheJobId() throws Exception {
+        VideoJob job = service.submit("k", spec);
+        List<String> outputs = new ArrayList<>();
+        List<String> loggedIds = new ArrayList<>();
+        VideoJobWorker worker = worker((s, out) -> {
+            outputs.add(out.getFileName().toString());
+            loggedIds.add(MDC.get("jobId"));
+            write(out);
+            if (outputs.size() == 1) {
+                throw new RenderException("TEMPO_ESGOTADO", true, "timeout", null);
+            }
+        });
+        worker.runNext();
+        // Simula o processo orfao da primeira tentativa, que grava depois da limpeza.
+        write(root.resolve("outputs/jobs/" + outputs.getFirst()));
+        jdbc.sql("UPDATE video_job SET proxima_tentativa_em = criado_em").update();
+        worker.runNext();
+
+        assertEquals(List.of(job.id() + "-1.mp4", job.id() + "-2.mp4"), outputs);
+        assertEquals(List.of(job.id().toString(), job.id().toString()), loggedIds);
+        assertNull(MDC.get("jobId"));
+        assertEquals(JobStatus.CONCLUIDO, service.find(job.id()).orElseThrow().status());
+        try (var leftovers = Files.list(root.resolve("outputs/jobs"))) {
+            assertEquals(0, leftovers.count());
+        }
+    }
+
+    @Test
+    void listensOnlyOnLoopbackAndHasNoLegacyJobEndpoints() throws Exception {
+        assertEquals("127.0.0.1", environment.getProperty("server.address"));
+        mvc.perform(post("/api/jobs/train")).andExpect(status().isNotFound());
+        mvc.perform(post("/api/jobs/generate")).andExpect(status().isNotFound());
     }
 
     @Test

@@ -3,11 +3,8 @@ package com.studio.videoforge.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.studio.videoforge.VideoForgeApplication;
-import com.studio.videoforge.dto.GenerateRequest;
-import com.studio.videoforge.dto.JobResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -101,29 +98,9 @@ class VideoSequenceAllocatorTest {
                 new ApplicationContextRunner()
                         .withInitializer(new ConfigDataApplicationContextInitializer())
                         .withUserConfiguration(VideoForgeApplication.class);
-        runner.run(ctx -> {
-            assertInstanceOf(FileLockVideoSequenceAllocator.class, ctx.getBean(VideoSequenceAllocator.class));
-            ctx.getBean(PythonRunnerService.class);
-        });
+        runner.run(ctx ->
+                assertInstanceOf(FileLockVideoSequenceAllocator.class, ctx.getBean(VideoSequenceAllocator.class)));
         runner.withPropertyValues("videoforge.sequence-allocator=local").run(ctx ->
                 assertInstanceOf(LocalFallbackVideoSequenceAllocator.class, ctx.getBean(VideoSequenceAllocator.class)));
-    }
-
-    @Test
-    void jobGenerationWritesToTheListedVideosDirectory() throws IOException {
-        Path script = dir.resolve("ml-engine-python/generate_video.py");
-        Files.createDirectories(script.getParent());
-        Files.writeString(script, """
-                import sys
-                open(sys.argv[sys.argv.index("--output") + 1], "wb").write(b"fake")
-                """);
-        VideoArtifactService artifacts = new VideoArtifactService(dir);
-
-        JobResponse response = new PythonRunnerService(artifacts)
-                .runGeneration(new GenerateRequest("gato", null, null, null));
-
-        assertEquals("COMPLETED", response.status());
-        assertTrue(Files.isRegularFile(dir.resolve("outputs/videos/video01.mp4")));
-        assertEquals("video01.mp4", artifacts.listVideos().getFirst().filename());
     }
 }

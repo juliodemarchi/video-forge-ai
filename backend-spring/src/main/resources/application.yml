@@ -1,4 +1,12 @@
+server:
+  # Sem login, a API so atende o proprio computador.
+  address: 127.0.0.1
+
 spring:
   autoconfigure:
     # Sem o profile "jobs" a aplicacao sobe sem banco de dados.
     exclude: org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+
+logging:
+  pattern:
+    correlation: "[job=%X{jobId:--}] "

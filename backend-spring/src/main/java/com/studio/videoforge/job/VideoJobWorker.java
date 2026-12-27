@@ -14,6 +14,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
@@ -70,8 +71,10 @@ public class VideoJobWorker {
 
     void requeueInterrupted() {
         for (VideoJob job : repository.findRunning()) {
-            log.warn("Job {} foi interrompido na tentativa {}", job.id(), job.tentativas());
-            repository.update(job.falhar("INTERROMPIDO", true, Instant.now()), JobStatus.EXECUTANDO);
+            try (var ignored = MDC.putCloseable("jobId", job.id().toString())) {
+                log.warn("Job interrompido na tentativa {}", job.tentativas());
+                repository.update(job.falhar("INTERROMPIDO", true, Instant.now()), JobStatus.EXECUTANDO);
+            }
         }
     }
 
@@ -82,34 +85,49 @@ public class VideoJobWorker {
             return false;
         }
         VideoJob job = next.get().iniciar();
-        if (repository.update(job, JobStatus.PENDENTE)) {
-            VideoJob result = execute(job);
-            repository.update(result, JobStatus.EXECUTANDO);
-            log.info("Job {} -> {} (tentativa {}, erro {})",
-                    result.id(), result.status(), result.tentativas(), result.erroCodigo());
+        // Tudo o que for logado nesta thread, inclusive pelo renderer, sai com o jobId.
+        try (var ignored = MDC.putCloseable("jobId", job.id().toString())) {
+            if (repository.update(job, JobStatus.PENDENTE)) {
+                VideoJob result = execute(job);
+                repository.update(result, JobStatus.EXECUTANDO);
+                log.info("Job {} (tentativa {}, erro {})",
+                        result.status(), result.tentativas(), result.erroCodigo());
+            }
         }
         return true;
     }
 
     private VideoJob execute(VideoJob job) throws InterruptedException {
         Path workDir = artifacts.projectRoot().resolve("outputs/jobs");
-        Path output = workDir.resolve(job.filename());
+        // Um arquivo por tentativa: um processo orfao da tentativa anterior nao escreve neste.
+        Path output = attemptFile(workDir, job, job.tentativas());
         try {
             Files.createDirectories(workDir);
             renderer.render(job.spec(), output);
             artifacts.publish(output, job.filename());
             return job.concluir();
         } catch (RenderException e) {
-            log.warn("Job {} falhou: {}", job.id(), e.getMessage());
+            log.warn("Falha ao renderizar: {}", e.getMessage());
             return job.falhar(e.code(), e.isTransient(), Instant.now());
         } catch (IOException | RuntimeException e) {
-            log.error("Erro inesperado no job {}", job.id(), e);
+            log.error("Erro inesperado no job", e);
             return job.falhar("ERRO_INTERNO", false, Instant.now());
         } finally {
+            deleteAttemptFiles(workDir, job);
+        }
+    }
+
+    private static Path attemptFile(Path workDir, VideoJob job, int tentativa) {
+        return workDir.resolve(job.id() + "-" + tentativa + ".mp4");
+    }
+
+    private static void deleteAttemptFiles(Path workDir, VideoJob job) {
+        for (int tentativa = 1; tentativa <= job.tentativas(); tentativa++) {
+            Path file = attemptFile(workDir, job, tentativa);
             try {
-                Files.deleteIfExists(output);
+                Files.deleteIfExists(file);
             } catch (IOException e) {
-                log.warn("Nao foi possivel apagar {}", output, e);
+                log.warn("Nao foi possivel apagar {}", file, e);
             }
         }
     }

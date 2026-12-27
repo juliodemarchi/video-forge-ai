@@ -4,9 +4,10 @@
 
 ### 1. Engenharia de Software (Fundamentos)
 - [x] Versionamento limpo com Conventional Commits (`feat`, `test`, `docs`, `chore`).
-- [x] Testes unitários e de contrato HTTP (`JUnit 5` + `@WebMvcTest`).
-- [ ] Pipeline CI/CD no GitHub Actions (Maven test + lint Python).
-- [ ] Observabilidade estruturada (`correlationId` / `jobId` nos logs e métricas básicas).
+- [x] Testes unitários e de contrato HTTP (`JUnit 5` + MockMvc).
+- [x] CI no GitHub Actions (Maven test + lint Python).
+- [x] `jobId` nos logs do worker.
+- [ ] Métricas básicas.
 
 ### 2. Arquitetura de Sistemas (System Design)
 - [x] `VideoSequenceAllocator` isolado fora da JVM (lock em arquivo ou sequência transacional).

@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
@@ -83,7 +84,7 @@ public class VideoArtifactService {
 
         try (Stream<Path> stream = Files.list(videosDir)) {
             return stream
-                    .filter(Files::isRegularFile)
+                    .filter(VideoArtifactService::isOwnFile)
                     .filter(p -> hasMp4Extension(p.getFileName().toString()))
                     .sorted(Comparator.comparing(this::safeLastModified).reversed())
                     .map(this::toVideoInfo)
@@ -115,7 +116,7 @@ public class VideoArtifactService {
         }
 
         Path targetFile = videosDir.resolve(cleanName).normalize();
-        if (!targetFile.startsWith(videosDir) || !Files.isRegularFile(targetFile)) {
+        if (!targetFile.startsWith(videosDir) || !isOwnFile(targetFile)) {
             return null;
         }
 
@@ -138,6 +139,11 @@ public class VideoArtifactService {
         Files.createDirectories(videosDir);
         Path outputPath = videosDir.resolve(safeFilename).normalize();
         if (!outputPath.startsWith(videosDir)) {
+            throw new IllegalArgumentException("Nome de arquivo invalido.");
+        }
+
+        // O ffmpeg seguiria o link e sobrescreveria um arquivo fora do diretorio de videos.
+        if (Files.isSymbolicLink(outputPath)) {
             throw new IllegalArgumentException("Nome de arquivo invalido.");
         }
 
@@ -193,6 +199,11 @@ public class VideoArtifactService {
 
         String normalized = onlyName.replaceAll("[^a-zA-Z0-9._-]", "_");
         return hasMp4Extension(normalized) ? normalized : normalized + ".mp4";
+    }
+
+    /** Arquivo comum, sem seguir links simbolicos: um link poderia expor qualquer arquivo do disco. */
+    private static boolean isOwnFile(Path path) {
+        return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS);
     }
 
     private static boolean hasMp4Extension(String name) {

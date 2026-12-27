@@ -24,4 +24,4 @@ curl localhost:8080/api/videos/jobs/<id>
 - Estados: `PENDENTE` → `EXECUTANDO` → `CONCLUIDO` ou `FALHOU`. Falhas transitórias têm até 3 tentativas.
 - Repetir a mesma `Idempotency-Key` devolve o mesmo job; com outro conteúdo, a resposta é 422.
 - Rode apenas uma instância da aplicação por banco.
-- Ainda não há login: não exponha a API na internet.
+- Ainda não há login, por isso a API só aceita conexões do próprio computador (`127.0.0.1`).
